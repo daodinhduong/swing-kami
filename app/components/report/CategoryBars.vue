@@ -1,0 +1,29 @@
+<script setup lang="ts">
+import type { CategoryScore } from '../../../shared/types/scoring'
+
+defineProps<{
+  categories: CategoryScore[]
+}>()
+</script>
+
+<template>
+  <section class="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-4">
+    <h2 class="text-sm font-semibold text-slate-200">{{ $t('report.categoryBreakdown') }}</h2>
+    <div class="space-y-3">
+      <div v-for="cat in categories" :key="cat.id" class="space-y-1">
+        <div class="flex justify-between text-xs">
+          <span class="text-slate-300">{{ $t(`category.${cat.id}`) }}</span>
+          <span class="font-semibold text-white">
+            {{ cat.score.toFixed(1) }} / {{ cat.effectiveMaxPoints.toFixed(0) }} ({{ cat.percentage }}%)
+          </span>
+        </div>
+        <div class="h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div
+            class="h-full rounded-full bg-emerald-500 transition-all"
+            :style="{ width: `${Math.min(100, cat.percentage)}%` }"
+          />
+        </div>
+      </div>
+    </div>
+  </section>
+</template>

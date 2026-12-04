@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest'
+import { evaluateSwingScore } from '../../shared/engine/scoring-engine'
+import { generateRuleBasedAdvice } from '../../shared/engine/rule-advice'
+import { detectEightPhases } from '../../shared/engine/phase-detector'
+import { SWING_PHASES } from '../../shared/types/pose'
+import type { ExtractedSwingMetrics, Landmark2D, PoseSample } from '../../shared/types/pose'
+import type { PlayerProfileInput } from '../../shared/types/profile'
+
+const sampleMetrics: ExtractedSwingMetrics = {
+  spineTiltAddressDeg: 33,
+  kneeFlexAddressDeg: 158,
+  headPitchAddressDeg: 27,
+  neckTurnRelativeDeg: 35,
+  headLateralSwayPct: 5,
+  headVerticalBobPct: 4,
+  headPitchDeltaImpactDeg: 4,
+  shoulderTurnTopDeg: 70, // Below healthy 75° min, but inside 65-85° senior/lower-back safe range
+  hipRotationTopDeg: 40,
+  xFactorTopDeg: 30,
+  spineTiltDeltaImpactDeg: 4,
+  leadArmElbowDeg: 168,
+  hipLeadOverShoulderImpactDeg: 28,
+  leadArmStraightImpactDeg: 170,
+  tempoRatio: 3.0,
+  finishWeightOnLeadPct: 85,
+  finishBalanceStableSec: 0.5,
+  backswingDurationMs: 900,
+  downswingDurationMs: 300,
+  videoDurationMs: 5000,
+}
+
+describe('SwingKami Scoring Engine (BRD v1.3)', () => {
+  it('personalizes shoulder turn threshold: Case B (58yo + lower_back) scores higher than Case A (30yo healthy) on same swing', () => {
+    const caseA: PlayerProfileInput = {
+      gender: 'male',
+      age: 30,
+      heightCm: 172,
+      weightKg: 70,
+      handedness: 'right',
+      skillLevel: 'beginner',
+      injuries: [],
+      preferredLang: 'vi',
+    }
+
+    const caseB: PlayerProfileInput = {
+      gender: 'male',
+      age: 58,
+      heightCm: 170,
+      weightKg: 74,
+      handedness: 'right',
+      skillLevel: 'beginner',
+      injuries: ['lower_back'],
+      preferredLang: 'vi',
+    }
+
+    const resA = evaluateSwingScore(sampleMetrics, caseA, { clubType: 'iron_7', cameraView: 'dtl' })
+    const resB = evaluateSwingScore(sampleMetrics, caseB, { clubType: 'iron_7', cameraView: 'dtl' })
+
+    const shoulderA = resA.categories
+      .flatMap((c) => c.criteria)
+      .find((c) => c.id === '3.1_shoulder_turn')!
+    const shoulderB = resB.categories
+      .flatMap((c) => c.criteria)
+      .find((c) => c.id === '3.1_shoulder_turn')!
+
+    expect(shoulderB.score).toBeGreaterThan(shoulderA.score)
+    expect(resB.totalScore).toBeGreaterThanOrEqual(resA.totalScore)
+    expect(resB.appliedAdjustments).toContain('injury_lower_back:relaxed_rotation')
+  })
+
+  it('redistributes occluded criteria weights on Face-On so effective max score stays 100', () => {
+    const profile: PlayerProfileInput = {
+      gender: 'female',
+      age: 28,
+      heightCm: 162,
+      weightKg: 54,
+      handedness: 'right',
+      skillLevel: 'beginner',
+      injuries: [],
+      preferredLang: 'ja',
+    }
+
+    const res = evaluateSwingScore(sampleMetrics, profile, { clubType: 'driver', cameraView: 'face_on' })
+    const totalEffectiveMax = res.categories.reduce((sum, c) => sum + c.effectiveMaxPoints, 0)
+
+    expect(Math.round(totalEffectiveMax)).toBe(100)
+    expect(res.occlusionFlags.some((f) => f.criterionId === '1.1_spine_angle')).toBe(true)
+    expect(res.occlusionFlags.some((f) => f.criterionId === '3.3_maintain_spine_angle')).toBe(true)
+  })
+
+  it('generates bilingual VI & JA rule-based fallback advice', () => {
+    const profile: PlayerProfileInput = {
+      gender: 'male',
+      age: 35,
+      heightCm: 175,
+      weightKg: 72,
+      handedness: 'right',
+      skillLevel: 'beginner',
+      injuries: ['neck_shoulder'],
+      preferredLang: 'vi',
+    }
+
+    const scoring = evaluateSwingScore(sampleMetrics, profile, { clubType: 'iron_7', cameraView: 'dtl' })
+    const advice = generateRuleBasedAdvice(scoring, profile)
+
+    expect(advice.vi.summary.length).toBeGreaterThan(10)
+    expect(advice.ja.summary.length).toBeGreaterThan(10)
+    expect(advice.vi.strengths.length).toBeGreaterThan(0)
+    expect(advice.ja.drills.length).toBeGreaterThan(0)
+  })
+
+  it('detects P1-P8 in strict chronological order with Top before Impact and Finish after Impact', () => {
+    const makeSample = (timestampMs: number, wristX: number, wristY: number): PoseSample => {
+      const landmarks2d: Landmark2D[] = Array.from({ length: 29 }, () => ({ x: 0.5, y: 0.5, visibility: 1 }))
+      landmarks2d[15] = { x: wristX, y: wristY, visibility: 1 }
+      landmarks2d[16] = { x: wristX + 0.02, y: wristY, visibility: 1 }
+      return { timestampMs, landmarks2d }
+    }
+
+    // Synthetic swing trajectory (every 100ms, 0ms -> 2400ms):
+    // Address ~0-400ms (low Y=0.68), Top ~1200ms (high Y=0.20), Impact ~1600ms (low Y=0.70, fast), Finish ~2200ms (high Y=0.22)
+    const trajectory: Array<[number, number, number]> = [
+      [0, 0.50, 0.68],
+      [100, 0.50, 0.68],
+      [200, 0.50, 0.68],
+      [300, 0.50, 0.68],
+      [400, 0.51, 0.67], // ~P1 Address
+      [500, 0.55, 0.60],
+      [600, 0.60, 0.53], // ~P2 Takeaway
+      [700, 0.64, 0.45],
+      [800, 0.66, 0.37], // ~P3 Halfway Back
+      [900, 0.65, 0.30],
+      [1000, 0.63, 0.25],
+      [1100, 0.61, 0.21],
+      [1200, 0.60, 0.20], // ~P4 Top
+      [1300, 0.58, 0.31], // ~P5 Transition
+      [1400, 0.56, 0.48], // ~P6 Delivery
+      [1500, 0.53, 0.62],
+      [1600, 0.48, 0.70], // ~P7 Impact (fast + low)
+      [1700, 0.38, 0.60],
+      [1800, 0.34, 0.47],
+      [1900, 0.33, 0.35],
+      [2000, 0.35, 0.27],
+      [2100, 0.38, 0.23],
+      [2200, 0.40, 0.22], // ~P8 Finish
+      [2300, 0.40, 0.22],
+      [2400, 0.40, 0.22],
+    ]
+
+    const samples = trajectory.map(([ts, x, y]) => makeSample(ts, x, y))
+    const phases = detectEightPhases(samples)
+
+    expect(phases).not.toBeNull()
+    if (!phases) return
+
+    for (let i = 1; i < SWING_PHASES.length; i++) {
+      const prev = phases[SWING_PHASES[i - 1]!]
+      const curr = phases[SWING_PHASES[i]!]
+      expect(curr.timestampMs).toBeGreaterThan(prev.timestampMs)
+    }
+
+    expect(phases.p4_top.timestampMs).toBeGreaterThanOrEqual(1100)
+    expect(phases.p4_top.timestampMs).toBeLessThanOrEqual(1300)
+    expect(phases.p7_impact.timestampMs).toBeGreaterThanOrEqual(1500)
+    expect(phases.p7_impact.timestampMs).toBeLessThanOrEqual(1700)
+    expect(phases.p8_finish.timestampMs).toBeGreaterThanOrEqual(2100)
+  })
+})

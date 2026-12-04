@@ -1,0 +1,99 @@
+export const SWING_PHASES = [
+  'p1_address',
+  'p2_takeaway',
+  'p3_halfway_back',
+  'p4_top',
+  'p5_transition',
+  'p6_delivery',
+  'p7_impact',
+  'p8_finish',
+] as const
+
+export type SwingPhase = (typeof SWING_PHASES)[number]
+
+export interface Landmark3D {
+  x: number
+  y: number
+  z: number
+  visibility: number
+}
+
+export interface Landmark2D {
+  x: number
+  y: number
+  visibility?: number
+}
+
+export interface PoseSample {
+  timestampMs: number
+  landmarks2d: Landmark2D[]
+  worldLandmarks3d?: Landmark3D[]
+}
+
+export interface DetectedSwingWindow {
+  id: string
+  impactMs: number
+  startMs: number
+  endMs: number
+  peakWristSpeed: number
+  thumbnailDataUrl?: string
+}
+
+export interface VideoQualityResult {
+  isValid: boolean
+  issues: Array<
+    | 'low_visibility'
+    | 'missing_head_or_feet'
+    | 'multiple_people'
+    | 'no_swing_detected'
+    | 'video_too_short'
+  >
+}
+
+export interface PhaseFrameData {
+  phase: SwingPhase
+  timestampMs: number
+  landmarks2d: Record<string, Landmark2D>
+  /** Base64/DataURL WebP image with skeleton & angle overlay (client -> server upload) */
+  imageDataUrl?: string
+  /** Signed URL returned from backend when reading saved session */
+  imageUrl?: string
+}
+
+/**
+ * Quantitative biomechanics metrics extracted from the 5 swing phases (client-side).
+ * Nullable fields indicate the angle could not be measured reliably from the camera angle.
+ */
+export interface ExtractedSwingMetrics {
+  // Group 1: Setup & Posture (Phase 1)
+  spineTiltAddressDeg: number | null
+  kneeFlexAddressDeg: number | null
+  headPitchAddressDeg: number | null
+
+  // Group 2: Head & Neck Control (Phase 1 -> 4)
+  neckTurnRelativeDeg: number | null
+  headLateralSwayPct: number | null
+  headVerticalBobPct: number | null
+  headPitchDeltaImpactDeg: number | null
+
+  // Group 3: Shoulder-Hip Rotation & Spine Axis (Phase 1 -> 4)
+  shoulderTurnTopDeg: number | null
+  hipRotationTopDeg: number | null
+  xFactorTopDeg: number | null
+  spineTiltDeltaImpactDeg: number | null
+
+  // Group 4: Arms, Tempo & Impact (Phase 1 -> 4)
+  leadArmElbowDeg: number | null
+  hipLeadOverShoulderImpactDeg: number | null
+  leadArmStraightImpactDeg: number | null
+  tempoRatio: number | null // Backswing / Downswing
+
+  // Group 5: Balance & Finish (Phase 5 + 0.3–0.5s window)
+  finishWeightOnLeadPct: number | null
+  finishBalanceStableSec: number | null
+
+  // Timing metadata
+  backswingDurationMs: number | null
+  downswingDurationMs: number | null
+  videoDurationMs: number | null
+}

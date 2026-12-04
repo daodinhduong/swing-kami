@@ -1,0 +1,124 @@
+{
+  "nav": {
+    "profile": "プロフィール"
+  },
+  "common": {
+    "loading": "読み込み中...",
+    "saving": "保存中...",
+    "backToAnalyze": "← 分析画面に戻る"
+  },
+  "onboarding": {
+    "title": "基本プロフィール設定",
+    "subtitle": "初回のみ入力します。体格や怪我の有無に合わせて採点基準とアドバイスを最適化します。"
+  },
+  "profile": {
+    "editTitle": "プロフィール編集",
+    "savedSuccess": "プロフィールを保存しました。",
+    "gender": "性別",
+    "genderMale": "男性",
+    "genderFemale": "女性",
+    "genderOther": "その他",
+    "age": "年齢",
+    "heightCm": "身長 (cm)",
+    "weightKg": "体重 (kg)",
+    "handedness": "利き手",
+    "rightHanded": "右打ち",
+    "leftHanded": "左打ち",
+    "skillLevel": "現在のレベル",
+    "beginner": "初心者",
+    "intermediate": "中級者",
+    "advanced": "上級者",
+    "injuries": "怪我・痛みの履歴（任意）",
+    "injury_lower_back": "腰痛",
+    "injury_neck_shoulder": "首・肩の痛み",
+    "injury_knee": "膝の痛み",
+    "saveContinue": "保存して次へ"
+  },
+  "setup": {
+    "title": "クラブと撮影アングルを選択",
+    "subtitle": "選択したクラブに合わせて基準角度を自動調整します。",
+    "cameraView": "撮影アングル",
+    "dtlDesc": "後方から飛球線方向に撮影",
+    "faceOnDesc": "正面から撮影",
+    "selectClub": "クラブを選択（標準13本）",
+    "goalLabel": "目標・現在の悩み（任意）",
+    "nextToCamera": "カメラを起動 / 動画を選択 →"
+  },
+  "goal": {
+    "none": "総合評価",
+    "fix_slice": "スライス改善",
+    "fix_hook": "フック改善",
+    "increase_distance": "飛距離アップ",
+    "keep_head_steady": "ヘッドアップ防止"
+  },
+  "capture": {
+    "changeClub": "クラブ変更",
+    "guideHint": "頭から足先まで全身が枠内に収まるように配置してください",
+    "startRecord": "撮影開始",
+    "stopRecord": "停止して分析",
+    "uploadVideo": "動画をアップロード"
+  },
+  "processing": {
+    "title": "スイングを分析中...",
+    "slaHint": "端末内でスイング区間を抽出し、5フェーズの関節角度を計測しています（目標10秒未満）。"
+  },
+  "grade": {
+    "needs_improvement": "要改善 (0–49)",
+    "developing": "成長中 (50–69)",
+    "good": "良好 (70–84)",
+    "excellent": "優秀 (85–100)"
+  },
+  "category": {
+    "setup_posture": "1. アドレス・姿勢 (20%)",
+    "head_neck": "2. 頭・首のコントロール (20%)",
+    "rotation_spine": "3. 肩・腰の回転と軸 (25%)",
+    "arms_tempo_impact": "4. 腕・テンポ・インパクト (20%)",
+    "balance_finish": "5. バランス・フィニッシュ (15%)"
+  },
+  "phase": {
+    "p1_address": "P1 アドレス",
+    "p2_takeaway": "P2 テイクバック",
+    "p3_halfway_back": "P3 ハーフウェイバック",
+    "p4_top": "P4 トップ",
+    "p5_transition": "P5 切り返し",
+    "p6_delivery": "P6 デリバリー",
+    "p7_impact": "P7 インパクト",
+    "p8_finish": "P8 フィニッシュ"
+  },
+  "criterion": {
+    "1_1_spine_angle": "構え時の背中の前傾角度",
+    "1_2_knee_flex": "構え時の膝の曲げ具合",
+    "1_3_head_neck_arms_setup": "頭・首の角度と腕のリラックス",
+    "2_1_neck_turn": "肩に対する首のひねり角度",
+    "2_2_head_stability": "頭のブレの少なさ（安定性）",
+    "2_3_anti_early_head_lift": "打つ前に顔が上がらない意識",
+    "3_1_shoulder_turn": "トップでの肩の回転量",
+    "3_2_hip_xfactor": "肩と腰のねじれ差（捻転差）",
+    "3_3_maintain_spine_angle": "インパクト時の前傾キープ",
+    "4_1_lead_arm_extension": "左腕（リード腕）の伸び",
+    "4_2_impact_posture": "インパクト時の腰と腕の形",
+    "4_3_tempo": "スイングのリズム（上げ／下げ比）",
+    "5_1_weight_shift_finish": "フィニッシュの前足体重移動",
+    "5_2_finish_balance": "打ち終わり後のバランス保持"
+  },
+  "report": {
+    "notFound": "分析結果が見つかりませんでした。",
+    "categoryBreakdown": "5項目スコア内訳",
+    "eightPhases": "8フェーズ分解写真（P1〜P8）",
+    "angleTable": "関節角度の計測結果",
+    "targetPrefix": "目安",
+    "occluded": "このアングルからは計測不可",
+    "pass": "良好",
+    "needsAdjust": "要調整",
+    "aiAdviceTitle": "分析コメント・アドバイス",
+    "strengths": "良いポイント",
+    "priorityFixes": "優先して直したいポイント",
+    "drills": "次の1球で試すドリル",
+    "newSwing": "もう一度撮影",
+    "changeClub": "クラブ変更",
+    "deleteSession": "データ削除"
+  },
+  "disclaimer": {
+    "scopeAndMedical": "ご注意：SwingKamiは身体の関節画像に基づく技術分析です（クラブフェース角や飛距離は計測対象外）。コメントはスポーツ技術の参考情報であり、怪我のある方の医療相談に代わるものではありません。"
+  }
+}

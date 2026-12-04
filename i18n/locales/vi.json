@@ -1,0 +1,124 @@
+{
+  "nav": {
+    "profile": "Hồ sơ"
+  },
+  "common": {
+    "loading": "Đang tải...",
+    "saving": "Đang lưu...",
+    "backToAnalyze": "← Quay lại phân tích"
+  },
+  "onboarding": {
+    "title": "Thiết lập hồ sơ cơ bản",
+    "subtitle": "Chỉ cần nhập 1 lần để SwingKami cá nhân hóa thang điểm & lời khuyên theo thể trạng của bạn."
+  },
+  "profile": {
+    "editTitle": "Cập nhật hồ sơ thể trạng",
+    "savedSuccess": "Đã lưu thông tin hồ sơ thành công.",
+    "gender": "Giới tính",
+    "genderMale": "Nam",
+    "genderFemale": "Nữ",
+    "genderOther": "Khác",
+    "age": "Độ tuổi",
+    "heightCm": "Chiều cao (cm)",
+    "weightKg": "Cân nặng (kg)",
+    "handedness": "Tay thuận",
+    "rightHanded": "Tay phải",
+    "leftHanded": "Tay trái",
+    "skillLevel": "Trình độ hiện tại",
+    "beginner": "Mới tập",
+    "intermediate": "Trung bình",
+    "advanced": "Nâng cao",
+    "injuries": "Tiền sử chấn thương (tùy chọn)",
+    "injury_lower_back": "Đau lưng dưới",
+    "injury_neck_shoulder": "Đau cổ – vai",
+    "injury_knee": "Đau gối",
+    "saveContinue": "Lưu hồ sơ & Tiếp tục"
+  },
+  "setup": {
+    "title": "Chọn gậy & Góc quay",
+    "subtitle": "Hệ thống tự động nạp bộ ngưỡng góc chuẩn theo đúng cây gậy bạn chuẩn bị đánh.",
+    "cameraView": "Góc đặt camera",
+    "dtlDesc": "Quay dọc sau lưng theo hướng bóng bay",
+    "faceOnDesc": "Quay chính diện trước mặt người đánh",
+    "selectClub": "Chọn loại gậy (13 gậy tiêu chuẩn)",
+    "goalLabel": "Mục tiêu / Lỗi đang gặp (tùy chọn)",
+    "nextToCamera": "Mở Camera / Tải video →"
+  },
+  "goal": {
+    "none": "Đánh giá tổng quát",
+    "fix_slice": "Sửa lỗi Slice (bóng cong phải)",
+    "fix_hook": "Sửa lỗi Hook (bóng cong trái)",
+    "increase_distance": "Tăng khoảng cách đánh",
+    "keep_head_steady": "Giữ đầu ổn định khi chạm bóng"
+  },
+  "capture": {
+    "changeClub": "Đổi gậy",
+    "guideHint": "Căn toàn thân từ đỉnh đầu đến bàn chân trong khung",
+    "startRecord": "Bắt đầu quay",
+    "stopRecord": "Dừng & Phân tích",
+    "uploadVideo": "Tải video có sẵn"
+  },
+  "processing": {
+    "title": "Đang phân tích cú swing...",
+    "slaHint": "Tự lọc đoạn swing, cắt 5 pha chuẩn & đo góc khớp trực tiếp trên thiết bị (< 10 giây)."
+  },
+  "grade": {
+    "needs_improvement": "Cần cải thiện nhiều (0–49)",
+    "developing": "Đang phát triển (50–69)",
+    "good": "Khá tốt (70–84)",
+    "excellent": "Tốt (85–100)"
+  },
+  "category": {
+    "setup_posture": "1. Tư thế chuẩn bị (20%)",
+    "head_neck": "2. Kiểm soát Đầu & Góc quay cổ (20%)",
+    "rotation_spine": "3. Xoay Vai–Hông & Cột sống (25%)",
+    "arms_tempo_impact": "4. Tay, Nhịp & Chạm bóng (20%)",
+    "balance_finish": "5. Cân bằng & Kết thúc (15%)"
+  },
+  "phase": {
+    "p1_address": "P1 Chuẩn bị",
+    "p2_takeaway": "P2 Đưa gậy (Takeaway)",
+    "p3_halfway_back": "P3 Nửa Backswing",
+    "p4_top": "P4 Đỉnh cú đánh (Top)",
+    "p5_transition": "P5 Chuyển nhịp (Transition)",
+    "p6_delivery": "P6 Hạ gậy (Delivery)",
+    "p7_impact": "P7 Chạm bóng (Impact)",
+    "p8_finish": "P8 Kết thúc (Finish)"
+  },
+  "criterion": {
+    "1_1_spine_angle": "Góc cúi lưng khi đứng vào bóng",
+    "1_2_knee_flex": "Độ chùng đầu gối khi chuẩn bị",
+    "1_3_head_neck_arms_setup": "Tư thế cúi đầu, cổ & thả lỏng tay",
+    "2_1_neck_turn": "Góc xoay cổ so với vai",
+    "2_2_head_stability": "Độ giữ yên đầu (ít lắc/nhấp nhô)",
+    "2_3_anti_early_head_lift": "Giữ đầu không ngẩng sớm khi chạm bóng",
+    "3_1_shoulder_turn": "Độ xoay vai ở đỉnh cú đánh",
+    "3_2_hip_xfactor": "Độ tách xoay giữa vai và hông",
+    "3_3_maintain_spine_angle": "Giữ góc lưng ổn định khi chạm bóng",
+    "4_1_lead_arm_extension": "Độ duỗi thẳng cánh tay dẫn",
+    "4_2_impact_posture": "Tư thế hông & tay lúc chạm bóng",
+    "4_3_tempo": "Nhịp điệu vung gậy (Lên / Xuống)",
+    "5_1_weight_shift_finish": "Dồn trọng tâm chân trước khi kết thúc",
+    "5_2_finish_balance": "Giữ thăng bằng sau cú đánh"
+  },
+  "report": {
+    "notFound": "Không tìm thấy kết quả phân tích.",
+    "categoryBreakdown": "Điểm thành phần 5 hạng mục",
+    "eightPhases": "Ảnh 8 pha Swing (P1 – P8)",
+    "angleTable": "Bảng chỉ số góc đo",
+    "targetPrefix": "Chuẩn",
+    "occluded": "Không đủ dữ liệu từ góc quay này",
+    "pass": "Đạt",
+    "needsAdjust": "Cần chỉnh",
+    "aiAdviceTitle": "Nhận xét & Lời khuyên",
+    "strengths": "Điểm làm tốt",
+    "priorityFixes": "Điểm cần sửa ưu tiên",
+    "drills": "Gợi ý thực hành ngay",
+    "newSwing": "Quay cú mới",
+    "changeClub": "Đổi gậy khác",
+    "deleteSession": "Xóa dữ liệu"
+  },
+  "disclaimer": {
+    "scopeAndMedical": "Lưu ý: SwingKami phân tích kỹ thuật dựa trên hình ảnh các khớp cơ thể (chưa đo góc mặt gậy hay khoảng cách bóng). Các nhận xét chỉ mang tính tham khảo kỹ thuật thể thao, không thay thế tư vấn y khoa đối với người có chấn thương."
+  }
+}
