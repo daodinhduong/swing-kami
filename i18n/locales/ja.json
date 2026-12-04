@@ -44,6 +44,8 @@
     "faceOnDesc": "胸の正面から撮影（体は正面）",
     "selectClub": "クラブを選択（標準13本）",
     "goalLabel": "目標・現在の悩み（任意）",
+    "testModeTitle": "テストモード（Gemini AI 呼び出しなし）",
+    "testModeDesc": "端末内で8フェーズ抽出と採点のみ実行し、AIトークンを消費しません",
     "nextToCamera": "カメラを起動 / 動画を選択 →"
   },
   "goal": {

@@ -44,6 +44,8 @@
     "faceOnDesc": "Camera đặt trước ngực (người đứng chính diện)",
     "selectClub": "Chọn loại gậy (13 gậy tiêu chuẩn)",
     "goalLabel": "Mục tiêu / Lỗi đang gặp (tùy chọn)",
+    "testModeTitle": "Chế độ Test (Không gọi Gemini AI)",
+    "testModeDesc": "Chỉ chạy cắt 8 pha & chấm điểm trên thiết bị, dùng lời khuyên mẫu (0 token AI)",
     "nextToCamera": "Mở Camera / Tải video →"
   },
   "goal": {

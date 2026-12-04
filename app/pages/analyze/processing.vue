@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import type { DetectedSwingWindow } from '../../../shared/types/pose'
 
-const { videoBlob, clubType, cameraViewMode, cameraView, goalOrIssue, latestReport } = useSwingFlow()
+const { videoBlob, clubType, cameraViewMode, cameraView, goalOrIssue, testModeNoLlm, restoreTestModeFromStorage, latestReport } = useSwingFlow()
 const { profile, fetchProfile } = usePlayerProfile()
 const { stage, progressPct, errorMessage, runCoarseScan, runFineScanAndPersist } = usePosePipeline()
 
 const detectedWindows = ref<DetectedSwingWindow[]>([])
 const videoDurationMs = ref(0)
 
-const stageLabels: Record<string, string> = {
+const stageLabels = computed<Record<string, string>>(() => ({
   idle: 'Đang chuẩn bị...',
   loading_model: 'Đang nạp mô hình nhận diện khớp (MediaPipe)...',
   coarse_scan: 'Vòng 1: Đang lọc đoạn swing từ video...',
@@ -16,10 +16,12 @@ const stageLabels: Record<string, string> = {
   fine_scan: 'Vòng 2: Đang đo chính xác góc khớp 8 pha...',
   rendering_frames: 'Đang cắt 8 ảnh pha & vẽ khung xương...',
   scoring: 'Đang chấm điểm theo hồ sơ thể trạng & loại gậy...',
-  saving_and_coaching: 'Đang gọi AI Coach tư vấn song ngữ Việt–Nhật...',
+  saving_and_coaching: testModeNoLlm.value
+    ? 'Đang lưu 8 ảnh pha & kết quả (Chế độ Test — không gọi AI)...'
+    : 'Đang gọi AI Coach tư vấn song ngữ Việt–Nhật...',
   done: 'Hoàn tất!',
   error: 'Không thể phân tích video này',
-}
+}))
 
 async function analyzeWindow(win: DetectedSwingWindow) {
   if (!videoBlob.value) return
@@ -30,6 +32,7 @@ async function analyzeWindow(win: DetectedSwingWindow) {
   }
 
   try {
+    restoreTestModeFromStorage()
     const { report } = await runFineScanAndPersist({
       videoBlob: videoBlob.value,
       window: win,
@@ -38,7 +41,7 @@ async function analyzeWindow(win: DetectedSwingWindow) {
       clubType: clubType.value,
       cameraViewMode: cameraViewMode.value,
       goalOrIssue: goalOrIssue.value,
-      useLlmAdvice: true,
+      useLlmAdvice: !testModeNoLlm.value,
     })
 
     cameraView.value = report.cameraView

@@ -13,6 +13,21 @@ export function useSwingFlow() {
   const cameraViewMode = useState<CameraViewMode>('swing_camera_view_mode', () => 'auto')
   const cameraView = useState<CameraView>('swing_camera_view', () => 'dtl')
   const goalOrIssue = useState<GoalOrIssue | null>('swing_goal', () => null)
+  const testModeNoLlm = useState<boolean>('swing_test_mode_no_llm', () => false)
+
+  function setTestModeNoLlm(enabled: boolean) {
+    testModeNoLlm.value = enabled
+    if (import.meta.client) {
+      localStorage.setItem('swingkami_test_no_llm', enabled ? '1' : '0')
+    }
+  }
+
+  function restoreTestModeFromStorage() {
+    if (import.meta.client) {
+      const saved = localStorage.getItem('swingkami_test_no_llm')
+      if (saved === '1') testModeNoLlm.value = true
+    }
+  }
 
   const videoBlob = useState<Blob | null>('swing_video_blob', () => null)
   const videoObjectUrl = useState<string | null>('swing_video_url', () => null)
@@ -50,6 +65,9 @@ export function useSwingFlow() {
     cameraViewMode,
     cameraView,
     goalOrIssue,
+    testModeNoLlm,
+    setTestModeNoLlm,
+    restoreTestModeFromStorage,
     videoBlob,
     videoObjectUrl,
     detectedSwings,

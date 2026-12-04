@@ -160,7 +160,8 @@ export function usePosePipeline() {
   }
 
   /**
-   * Pass 1: Coarse Scan (~5 fps, 320px, lite model) to find 1 or more swings in 30-60s video.
+   * Pass 1: Coarse Scan (~5 fps, 320px, lite model) for clips > 10s.
+   * For short clips (<= 10s), skips coarse cropping so the full swing arc is preserved.
    */
   async function runCoarseScan(videoBlob: Blob): Promise<{
     windows: DetectedSwingWindow[]
@@ -170,12 +171,28 @@ export function usePosePipeline() {
     stage.value = 'loading_model'
     progressPct.value = 5
 
-    const landmarker = await getPoseLandmarker('lite')
-
     const { video, url, durationSec } = await loadVideoElement(videoBlob)
     const scratchCanvas = document.createElement('canvas')
 
     try {
+      if (durationSec <= 10) {
+        const durationMs = Math.round(durationSec * 1000)
+        progressPct.value = 35
+        return {
+          windows: [
+            {
+              id: 'swing_1',
+              impactMs: Math.round(durationMs / 2),
+              startMs: 0,
+              endMs: durationMs,
+              peakWristSpeed: 0,
+            },
+          ],
+          durationMs,
+        }
+      }
+
+      const landmarker = await getPoseLandmarker('lite')
       stage.value = 'coarse_scan'
       const maxScanSec = Math.min(durationSec, 60)
       const stepSec = 0.2 // ~5 fps
@@ -260,7 +277,7 @@ export function usePosePipeline() {
       const startSec = Math.max(0, params.window.startMs / 1000)
       const endSec = Math.min(durationSec, params.window.endMs / 1000)
       const spanSec = Math.max(0.5, endSec - startSec)
-      const targetFrames = Math.min(48, Math.max(15, Math.round(spanSec * 14)))
+      const targetFrames = Math.min(72, Math.max(20, Math.round(spanSec * 15)))
       const stepSec = spanSec / targetFrames
 
       const fineSamples: PoseSample[] = []
@@ -293,9 +310,42 @@ export function usePosePipeline() {
         )
       }
 
-      const phases = detectEightPhases(fineSamples)
+      let phases = detectEightPhases(fineSamples, params.profile.handedness)
       if (!phases) {
         throw new Error('Không nhận diện được đủ 8 pha cú swing. Hãy quay lại rõ toàn thân.')
+      }
+
+      // Micro-refinement (~30fps) around fast P4 -> P7 downswing so P5 & P6 hit exact anatomical positions
+      const downswingCount = fineSamples.filter(
+        (s) => s.timestampMs >= phases!.p4_top.timestampMs && s.timestampMs <= phases!.p7_impact.timestampMs,
+      ).length
+
+      if (downswingCount < 10) {
+        const microStartSec = Math.max(0, (phases.p4_top.timestampMs - 120) / 1000)
+        const microEndSec = Math.min(durationSec, (phases.p7_impact.timestampMs + 120) / 1000)
+        const microFrames = 14
+        const microStep = Math.max(0.02, (microEndSec - microStartSec) / microFrames)
+        const existingTs = new Set(fineSamples.map((s) => s.timestampMs))
+
+        for (let i = 0; i <= microFrames; i++) {
+          const t = Math.min(microStartSec + i * microStep, microEndSec)
+          const tsMs = Math.round(t * 1000)
+          if (existingTs.has(tsMs)) continue
+
+          await seekVideo(video, t)
+          drawScaledFrame(video, scratchCanvas, 480)
+
+          const result = landmarker.detect(scratchCanvas)
+          const lm2d = (result.landmarks[0] ?? []) as Landmark2D[]
+          const lm3d = (result.worldLandmarks[0] ?? []) as Landmark3D[]
+          if (lm2d.length > 0) {
+            fineSamples.push({ timestampMs: tsMs, landmarks2d: lm2d, worldLandmarks3d: lm3d })
+            existingTs.add(tsMs)
+          }
+        }
+
+        fineSamples.sort((a, b) => a.timestampMs - b.timestampMs)
+        phases = detectEightPhases(fineSamples, params.profile.handedness) ?? phases
       }
 
       // Render 8 skeleton-overlay frames in chronological order (P1 -> P8)

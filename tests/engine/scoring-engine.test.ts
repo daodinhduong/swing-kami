@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { evaluateSwingScore } from '../../shared/engine/scoring-engine'
 import { generateRuleBasedAdvice } from '../../shared/engine/rule-advice'
-import { detectEightPhases } from '../../shared/engine/phase-detector'
+import { detectEightPhases, detectSwingWindows } from '../../shared/engine/phase-detector'
 import { detectCameraView } from '../../shared/engine/camera-detector'
 import { SWING_PHASES } from '../../shared/types/pose'
 import type { ExtractedSwingMetrics, Landmark2D, PoseSample } from '../../shared/types/pose'
@@ -258,5 +258,114 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
     expect(res.scoringVersion).toBe('v2.0')
     expect(res.totalScore).toBeGreaterThanOrEqual(88)
     expect(res.gradeTier).toBe('excellent')
+  })
+
+  it('ignores camera pan spike at clip end and locks P1-P8 onto the real swing', () => {
+    const makeBodySample = (
+      timestampMs: number,
+      wristOffsetX: number,
+      wristY: number,
+      cameraShiftX = 0,
+      cameraShiftY = 0,
+    ): PoseSample => {
+      const landmarks2d: Landmark2D[] = Array.from({ length: 29 }, () => ({
+        x: 0.5 + cameraShiftX,
+        y: 0.5 + cameraShiftY,
+        visibility: 1,
+      }))
+      // Realistic torso from Y=0.35 (shoulders) to Y=0.58 (hips)
+      landmarks2d[11] = { x: 0.45 + cameraShiftX, y: 0.35 + cameraShiftY, visibility: 1 }
+      landmarks2d[12] = { x: 0.55 + cameraShiftX, y: 0.35 + cameraShiftY, visibility: 1 }
+      landmarks2d[23] = { x: 0.46 + cameraShiftX, y: 0.58 + cameraShiftY, visibility: 1 }
+      landmarks2d[24] = { x: 0.54 + cameraShiftX, y: 0.58 + cameraShiftY, visibility: 1 }
+      landmarks2d[15] = { x: 0.5 + wristOffsetX + cameraShiftX, y: wristY + cameraShiftY, visibility: 1 }
+      landmarks2d[16] = { x: 0.52 + wristOffsetX + cameraShiftX, y: wristY + cameraShiftY, visibility: 1 }
+      return { timestampMs, landmarks2d }
+    }
+
+    // Real swing between 500ms and 2400ms, followed by static Finish, then sudden camera pan at 4600-4800ms
+    const frames: Array<[number, number, number, number, number]> = [
+      [0, 0.0, 0.62, 0, 0],
+      [200, 0.0, 0.62, 0, 0],
+      [400, 0.0, 0.62, 0, 0],
+      [500, 0.0, 0.62, 0, 0], // P1 Address
+      [700, 0.08, 0.52, 0, 0], // P2 Takeaway
+      [900, 0.12, 0.40, 0, 0], // P3 Halfway Back
+      [1100, 0.10, 0.27, 0, 0], // P4 Top
+      [1300, 0.06, 0.38, 0, 0], // P5 Transition
+      [1450, 0.03, 0.52, 0, 0], // P6 Delivery
+      [1600, 0.0, 0.63, 0, 0], // P7 Impact
+      [1800, -0.08, 0.46, 0, 0],
+      [2100, -0.10, 0.28, 0, 0], // P8 Finish
+      [2600, -0.10, 0.28, 0, 0],
+      [3200, -0.10, 0.28, 0, 0],
+      [3800, -0.10, 0.28, 0, 0],
+      [4600, -0.10, 0.28, 0.25, 0.15], // Sudden phone pan!
+      [4800, -0.10, 0.28, -0.20, 0.20], // Sudden phone pan!
+    ]
+
+    const samples = frames.map(([ts, wx, wy, cx, cy]) => makeBodySample(ts, wx, wy, cx, cy))
+    const windows = detectSwingWindows(samples)
+    expect(windows.length).toBe(1)
+    expect(windows[0]!.impactMs).toBeLessThan(2500)
+
+    const phases = detectEightPhases(samples)
+    expect(phases).not.toBeNull()
+    if (!phases) return
+
+    expect(phases.p1_address.timestampMs).toBeLessThanOrEqual(700)
+    expect(phases.p4_top.timestampMs).toBeGreaterThanOrEqual(900)
+    expect(phases.p4_top.timestampMs).toBeLessThanOrEqual(1300)
+    expect(phases.p7_impact.timestampMs).toBeGreaterThanOrEqual(1450)
+    expect(phases.p7_impact.timestampMs).toBeLessThanOrEqual(1800)
+    expect(phases.p8_finish.timestampMs).toBeGreaterThanOrEqual(1800)
+    expect(phases.p8_finish.timestampMs).toBeLessThanOrEqual(2600)
+  })
+
+  it('places P3 at horizontal lead arm (shoulder height) and P6 at hip-level delivery using multi-joint skeleton', () => {
+    const makeSkeletonSample = (timestampMs: number, leadWristX: number, leadWristY: number): PoseSample => {
+      const landmarks2d: Landmark2D[] = Array.from({ length: 29 }, () => ({ x: 0.5, y: 0.5, visibility: 1 }))
+      // Right-handed Face-On: lead shoulder (11) at (0.45, 0.35), hips (23, 24) at Y=0.58
+      landmarks2d[11] = { x: 0.45, y: 0.35, visibility: 1 }
+      landmarks2d[12] = { x: 0.55, y: 0.35, visibility: 1 }
+      landmarks2d[23] = { x: 0.46, y: 0.58, visibility: 1 }
+      landmarks2d[24] = { x: 0.54, y: 0.58, visibility: 1 }
+      landmarks2d[15] = { x: leadWristX, y: leadWristY, visibility: 1 }
+      landmarks2d[16] = { x: leadWristX + 0.02, y: leadWristY, visibility: 1 }
+      return { timestampMs, landmarks2d }
+    }
+
+    // Lead shoulder Y = 0.35, Hip Y = 0.58, Address wrist Y = 0.65
+    const trajectory: Array<[number, number, number]> = [
+      [0, 0.47, 0.65],
+      [200, 0.47, 0.65],
+      [400, 0.47, 0.65], // P1 Address
+      [550, 0.56, 0.56], // P2 Takeaway (~40 deg)
+      [700, 0.63, 0.44],
+      [850, 0.68, 0.36], // P3 Halfway Back: wrist at shoulder Y=0.36 (~90 deg horizontal!)
+      [1000, 0.62, 0.25],
+      [1150, 0.55, 0.18], // P4 Top
+      [1240, 0.60, 0.29], // P5 Transition
+      [1310, 0.63, 0.41],
+      [1380, 0.57, 0.57], // P6 Delivery: wrist at hip Y=0.57!
+      [1450, 0.48, 0.66], // P7 Impact
+      [1650, 0.32, 0.48],
+      [1900, 0.34, 0.25], // P8 Finish
+      [2200, 0.35, 0.25],
+    ]
+
+    const samples = trajectory.map(([ts, x, y]) => makeSkeletonSample(ts, x, y))
+    const phases = detectEightPhases(samples, 'right')
+
+    expect(phases).not.toBeNull()
+    if (!phases) return
+
+    // P3 should land right where lead wrist is at shoulder height (~850ms)
+    expect(phases.p3_halfway_back.timestampMs).toBeGreaterThanOrEqual(700)
+    expect(phases.p3_halfway_back.timestampMs).toBeLessThanOrEqual(1000)
+
+    // P6 should land right where hands pass hip level before impact (~1380ms)
+    expect(phases.p6_delivery.timestampMs).toBeGreaterThanOrEqual(1310)
+    expect(phases.p6_delivery.timestampMs).toBeLessThanOrEqual(1380)
   })
 })
