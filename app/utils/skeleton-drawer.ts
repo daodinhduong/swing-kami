@@ -21,11 +21,11 @@ const KEY_JOINTS = [0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
 const PHASE_BADGE: Record<SwingPhase, string> = {
   p1_address: 'P1 ADDRESS',
   p2_takeaway: 'P2 TAKEAWAY',
-  p3_halfway_back: 'P3 HALFWAY',
-  p4_top: 'P4 TOP',
-  p5_transition: 'P5 TRANSITION',
-  p6_delivery: 'P6 DELIVERY',
-  p7_impact: 'P7 IMPACT',
+  p3_backswing: 'P3 BACKSWING',
+  p4_top: 'P4 TOP OF SWING',
+  p5_downswing: 'P5 DOWNSWING',
+  p6_impact: 'P6 IMPACT',
+  p7_follow_through: 'P7 FOLLOW THROUGH',
   p8_finish: 'P8 FINISH',
 }
 

@@ -1,11 +1,11 @@
 export const SWING_PHASES = [
   'p1_address',
   'p2_takeaway',
-  'p3_halfway_back',
+  'p3_backswing',
   'p4_top',
-  'p5_transition',
-  'p6_delivery',
-  'p7_impact',
+  'p5_downswing',
+  'p6_impact',
+  'p7_follow_through',
   'p8_finish',
 ] as const
 

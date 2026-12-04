@@ -80,13 +80,13 @@
     "balance_finish": "5. Cân bằng & Kết thúc (15%)"
   },
   "phase": {
-    "p1_address": "P1 Chuẩn bị",
-    "p2_takeaway": "P2 Đưa gậy (Takeaway)",
-    "p3_halfway_back": "P3 Nửa Backswing",
-    "p4_top": "P4 Đỉnh cú đánh (Top)",
-    "p5_transition": "P5 Chuyển nhịp (Transition)",
-    "p6_delivery": "P6 Hạ gậy (Delivery)",
-    "p7_impact": "P7 Chạm bóng (Impact)",
+    "p1_address": "P1 Tư thế đứng chuẩn",
+    "p2_takeaway": "P2 Takeaway",
+    "p3_backswing": "P3 Backswing",
+    "p4_top": "P4 Top of Swing",
+    "p5_downswing": "P5 Downswing",
+    "p6_impact": "P6 Impact",
+    "p7_follow_through": "P7 Follow Through",
     "p8_finish": "P8 Kết thúc (Finish)"
   },
   "criterion": {

@@ -129,15 +129,15 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
       [500, 0.55, 0.60],
       [600, 0.60, 0.53], // ~P2 Takeaway
       [700, 0.64, 0.45],
-      [800, 0.66, 0.37], // ~P3 Halfway Back
+      [800, 0.66, 0.37], // ~P3 Backswing
       [900, 0.65, 0.30],
       [1000, 0.63, 0.25],
       [1100, 0.61, 0.21],
       [1200, 0.60, 0.20], // ~P4 Top
-      [1300, 0.58, 0.31], // ~P5 Transition
-      [1400, 0.56, 0.48], // ~P6 Delivery
+      [1300, 0.58, 0.31], // ~P5 Downswing
+      [1400, 0.56, 0.48],
       [1500, 0.53, 0.62],
-      [1600, 0.48, 0.70], // ~P7 Impact (fast + low)
+      [1600, 0.48, 0.70], // ~P6 Impact (fast + low)
       [1700, 0.38, 0.60],
       [1800, 0.34, 0.47],
       [1900, 0.33, 0.35],
@@ -162,8 +162,8 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
 
     expect(phases.p4_top.timestampMs).toBeGreaterThanOrEqual(1100)
     expect(phases.p4_top.timestampMs).toBeLessThanOrEqual(1300)
-    expect(phases.p7_impact.timestampMs).toBeGreaterThanOrEqual(1500)
-    expect(phases.p7_impact.timestampMs).toBeLessThanOrEqual(1700)
+    expect(phases.p6_impact.timestampMs).toBeGreaterThanOrEqual(1500)
+    expect(phases.p6_impact.timestampMs).toBeLessThanOrEqual(1700)
     expect(phases.p8_finish.timestampMs).toBeGreaterThanOrEqual(2100)
   })
 
@@ -290,11 +290,11 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
       [400, 0.0, 0.62, 0, 0],
       [500, 0.0, 0.62, 0, 0], // P1 Address
       [700, 0.08, 0.52, 0, 0], // P2 Takeaway
-      [900, 0.12, 0.40, 0, 0], // P3 Halfway Back
+      [900, 0.12, 0.40, 0, 0], // P3 Backswing
       [1100, 0.10, 0.27, 0, 0], // P4 Top
-      [1300, 0.06, 0.38, 0, 0], // P5 Transition
-      [1450, 0.03, 0.52, 0, 0], // P6 Delivery
-      [1600, 0.0, 0.63, 0, 0], // P7 Impact
+      [1300, 0.06, 0.38, 0, 0], // P5 Downswing
+      [1450, 0.03, 0.52, 0, 0],
+      [1600, 0.0, 0.63, 0, 0], // P6 Impact
       [1800, -0.08, 0.46, 0, 0],
       [2100, -0.10, 0.28, 0, 0], // P8 Finish
       [2600, -0.10, 0.28, 0, 0],
@@ -316,13 +316,13 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
     expect(phases.p1_address.timestampMs).toBeLessThanOrEqual(700)
     expect(phases.p4_top.timestampMs).toBeGreaterThanOrEqual(900)
     expect(phases.p4_top.timestampMs).toBeLessThanOrEqual(1300)
-    expect(phases.p7_impact.timestampMs).toBeGreaterThanOrEqual(1450)
-    expect(phases.p7_impact.timestampMs).toBeLessThanOrEqual(1800)
+    expect(phases.p6_impact.timestampMs).toBeGreaterThanOrEqual(1450)
+    expect(phases.p6_impact.timestampMs).toBeLessThanOrEqual(1800)
     expect(phases.p8_finish.timestampMs).toBeGreaterThanOrEqual(1800)
     expect(phases.p8_finish.timestampMs).toBeLessThanOrEqual(2600)
   })
 
-  it('places P3 at horizontal lead arm (shoulder height) and P6 at hip-level delivery using multi-joint skeleton', () => {
+  it('places P3 at horizontal lead arm, P5 in the downswing and P7 Follow Through between Impact and Finish', () => {
     const makeSkeletonSample = (timestampMs: number, leadWristX: number, leadWristY: number): PoseSample => {
       const landmarks2d: Landmark2D[] = Array.from({ length: 29 }, () => ({ x: 0.5, y: 0.5, visibility: 1 }))
       // Right-handed Face-On: lead shoulder (11) at (0.45, 0.35), hips (23, 24) at Y=0.58
@@ -342,13 +342,13 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
       [400, 0.47, 0.65], // P1 Address
       [550, 0.56, 0.56], // P2 Takeaway (~40 deg)
       [700, 0.63, 0.44],
-      [850, 0.68, 0.36], // P3 Halfway Back: wrist at shoulder Y=0.36 (~90 deg horizontal!)
+      [850, 0.68, 0.36], // P3 Backswing: wrist at shoulder Y=0.36 (~90 deg horizontal!)
       [1000, 0.62, 0.25],
       [1150, 0.55, 0.18], // P4 Top
-      [1240, 0.60, 0.29], // P5 Transition
+      [1240, 0.60, 0.29], // P5 Downswing
       [1310, 0.63, 0.41],
-      [1380, 0.57, 0.57], // P6 Delivery: wrist at hip Y=0.57!
-      [1450, 0.48, 0.66], // P7 Impact
+      [1380, 0.57, 0.57], // hands pass hip level on the way down
+      [1450, 0.48, 0.66], // P6 Impact
       [1650, 0.32, 0.48],
       [1900, 0.34, 0.25], // P8 Finish
       [2200, 0.35, 0.25],
@@ -361,11 +361,113 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
     if (!phases) return
 
     // P3 should land right where lead wrist is at shoulder height (~850ms)
-    expect(phases.p3_halfway_back.timestampMs).toBeGreaterThanOrEqual(700)
-    expect(phases.p3_halfway_back.timestampMs).toBeLessThanOrEqual(1000)
+    expect(phases.p3_backswing.timestampMs).toBeGreaterThanOrEqual(700)
+    expect(phases.p3_backswing.timestampMs).toBeLessThanOrEqual(1000)
 
-    // P6 should land right where hands pass hip level before impact (~1380ms)
-    expect(phases.p6_delivery.timestampMs).toBeGreaterThanOrEqual(1310)
-    expect(phases.p6_delivery.timestampMs).toBeLessThanOrEqual(1380)
+    // P5 Downswing: between Top and Impact
+    expect(phases.p5_downswing.timestampMs).toBeGreaterThan(phases.p4_top.timestampMs)
+    expect(phases.p5_downswing.timestampMs).toBeLessThan(phases.p6_impact.timestampMs)
+
+    // P7 Follow Through: hands rising back past hip level after impact (~1650ms), before Finish
+    expect(phases.p7_follow_through.timestampMs).toBeGreaterThan(phases.p6_impact.timestampMs)
+    expect(phases.p7_follow_through.timestampMs).toBeLessThanOrEqual(1650)
+    expect(phases.p8_finish.timestampMs).toBeGreaterThan(phases.p7_follow_through.timestampMs)
+  })
+
+  // Body with shoulders at Y=0.35 and hips at Y=0.58; wrists offset laterally from mid-hip.
+  // Top is on the +X (trail) side and Finish on the -X (lead) side, as in a right-handed Face-On clip.
+  const SWING_KEYFRAMES: Array<[number, number, number]> = [
+    [0, 0.0, 0.62],
+    [500, 0.0, 0.62], // Address
+    [700, 0.08, 0.52],
+    [900, 0.12, 0.4],
+    [1100, 0.1, 0.27], // Top
+    [1300, 0.06, 0.38],
+    [1450, 0.03, 0.52],
+    [1600, 0.0, 0.63], // Impact
+    [1800, -0.08, 0.46],
+    [2100, -0.1, 0.28], // Finish
+    [2600, -0.1, 0.28],
+  ]
+
+  const sampleTrajectory = (keys: Array<[number, number, number]>, stepMs: number): PoseSample[] => {
+    const endMs = keys[keys.length - 1]![0]
+    const out: PoseSample[] = []
+    for (let t = 0; t <= endMs; t += stepMs) {
+      const k = Math.max(0, keys.findIndex(([kt]) => kt >= t) - 1)
+      const [t0, x0, y0] = keys[k]!
+      const [t1, x1, y1] = keys[Math.min(keys.length - 1, k + 1)]!
+      const f = t1 > t0 ? Math.min(1, (t - t0) / (t1 - t0)) : 0
+      const wx = x0 + f * (x1 - x0)
+      const wy = y0 + f * (y1 - y0)
+      const landmarks2d: Landmark2D[] = Array.from({ length: 29 }, () => ({ x: 0.5, y: 0.5, visibility: 1 }))
+      landmarks2d[11] = { x: 0.45, y: 0.35, visibility: 1 }
+      landmarks2d[12] = { x: 0.55, y: 0.35, visibility: 1 }
+      landmarks2d[23] = { x: 0.46, y: 0.58, visibility: 1 }
+      landmarks2d[24] = { x: 0.54, y: 0.58, visibility: 1 }
+      landmarks2d[15] = { x: 0.5 + wx, y: wy, visibility: 1 }
+      landmarks2d[16] = { x: 0.52 + wx, y: wy, visibility: 1 }
+      out.push({ timestampMs: t, landmarks2d })
+    }
+    return out
+  }
+
+  it('segments a 6x slow-motion coaching swing that pauses at Top and Impact as ONE swing with correct anchors', () => {
+    // Stretch time x6, then hold the Top pose 1.5s and the Impact pose 1.2s (coaching-video style)
+    const slow: Array<[number, number, number]> = []
+    let shift = 0
+    for (const [t, x, y] of SWING_KEYFRAMES) {
+      slow.push([t * 6 + shift, x, y])
+      if (t === 1100) {
+        shift += 1500
+        slow.push([t * 6 + shift, x, y])
+      }
+      if (t === 1600) {
+        shift += 1200
+        slow.push([t * 6 + shift, x, y])
+      }
+    }
+    // Top hold: 6600-8100ms, Impact hold: 11100-12300ms, Finish pose reached at 15300ms
+
+    const windows = detectSwingWindows(sampleTrajectory(slow, 200))
+    expect(windows.length).toBe(1)
+    expect(windows[0]!.startMs).toBeLessThanOrEqual(3000)
+    expect(windows[0]!.endMs).toBeGreaterThanOrEqual(14100)
+
+    const phases = detectEightPhases(sampleTrajectory(slow, 100), 'right')
+    expect(phases).not.toBeNull()
+    if (!phases) return
+
+    for (let i = 1; i < SWING_PHASES.length; i++) {
+      expect(phases[SWING_PHASES[i]!].timestampMs).toBeGreaterThan(phases[SWING_PHASES[i - 1]!].timestampMs)
+    }
+    expect(phases.p1_address.timestampMs).toBeLessThanOrEqual(3400)
+    // Top = end of the pause (downswing about to start), not its first frame
+    expect(phases.p4_top.timestampMs).toBeGreaterThanOrEqual(7600)
+    expect(phases.p4_top.timestampMs).toBeLessThanOrEqual(8300)
+    expect(phases.p6_impact.timestampMs).toBeGreaterThanOrEqual(11100)
+    expect(phases.p6_impact.timestampMs).toBeLessThanOrEqual(12500)
+    // Follow Through: after the impact hold, hands climbing toward the finish
+    expect(phases.p7_follow_through.timestampMs).toBeGreaterThan(12300)
+    expect(phases.p7_follow_through.timestampMs).toBeLessThanOrEqual(14500)
+    expect(phases.p8_finish.timestampMs).toBeGreaterThanOrEqual(14300)
+    expect(phases.p8_finish.timestampMs).toBeLessThanOrEqual(15500)
+  })
+
+  it('finds two real-time swings in a 5 fps coarse scan even when Impact is a single low sample', () => {
+    const twoSwings: Array<[number, number, number]> = [
+      ...SWING_KEYFRAMES,
+      ...SWING_KEYFRAMES.map(([t, x, y]): [number, number, number] => [t + 4600, x, y]),
+    ]
+    // Hands drop from Finish back to Address between the swings
+    twoSwings.splice(SWING_KEYFRAMES.length, 0, [3400, 0.0, 0.62])
+
+    const windows = detectSwingWindows(sampleTrajectory(twoSwings, 200))
+    expect(windows.length).toBe(2)
+    expect(windows[0]!.impactMs).toBeGreaterThanOrEqual(1400)
+    expect(windows[0]!.impactMs).toBeLessThanOrEqual(1800)
+    expect(windows[1]!.impactMs).toBeGreaterThanOrEqual(6000)
+    expect(windows[1]!.impactMs).toBeLessThanOrEqual(6400)
+    expect(windows[0]!.endMs).toBeLessThanOrEqual(windows[1]!.startMs + 1)
   })
 })
