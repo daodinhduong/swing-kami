@@ -27,7 +27,8 @@ function extractValueForCriterion(
       return m.neckTurnRelativeDeg
     case '2.2_head_stability':
       if (m.headLateralSwayPct == null && m.headVerticalBobPct == null) return null
-      return Math.max(m.headLateralSwayPct ?? 0, (m.headVerticalBobPct ?? 0) * (8 / 6))
+      if (m.headLateralSwayPct == null) return m.headVerticalBobPct
+      return Math.max(m.headLateralSwayPct, m.headVerticalBobPct ?? 0)
     case '2.3_anti_early_head_lift':
       return m.headPitchDeltaImpactDeg != null ? Math.abs(m.headPitchDeltaImpactDeg) : null
     case '3.1_shoulder_turn':
@@ -83,7 +84,12 @@ function computeScoreRatio(
   }
 
   const maxTolerance = maxToleranceByCriterion[id]
-  return Math.max(0, 1 - deviation / maxTolerance)
+  // Soft-shoulder grace zone: small MediaPipe borderline noise (<= 2 units, except tempo/balance) keeps >= 92%
+  const graceSpan = id === '4.3_tempo' || id === '5.2_finish_balance' ? 0.15 : 2
+  if (deviation <= graceSpan) {
+    return 0.92 + 0.08 * (1 - deviation / graceSpan)
+  }
+  return Math.max(0, 0.92 * (1 - (deviation - graceSpan) / maxTolerance))
 }
 
 /**

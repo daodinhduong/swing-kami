@@ -1,4 +1,5 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision'
+import { detectCameraView } from '../../shared/engine/camera-detector'
 import { evaluateSwingScore } from '../../shared/engine/scoring-engine'
 import { extractMetricsFromPhases } from '../../shared/engine/angle-calculator'
 import { detectEightPhases, detectSwingWindows } from '../../shared/engine/phase-detector'
@@ -12,7 +13,7 @@ import type {
   PhaseFrameData,
   PoseSample,
 } from '../../shared/types/pose'
-import type { PlayerProfileInput, SwingContext } from '../../shared/types/profile'
+import type { CameraView, ClubType, GoalOrIssue, PlayerProfileInput, SwingContext } from '../../shared/types/profile'
 import type { ScoringResult, SwingReportDto } from '../../shared/types/scoring'
 import { extractNamedLandmarks, renderPhaseOverlayDataUrl } from '../utils/skeleton-drawer'
 
@@ -241,7 +242,9 @@ export function usePosePipeline() {
     window: DetectedSwingWindow
     durationMs: number
     profile: PlayerProfileInput
-    context: SwingContext
+    clubType: ClubType
+    cameraViewMode: 'auto' | CameraView
+    goalOrIssue?: GoalOrIssue | null
     useLlmAdvice?: boolean
   }): Promise<{ metrics: ExtractedSwingMetrics; scoring: ScoringResult; report: SwingReportDto }> {
     errorMessage.value = null
@@ -305,7 +308,7 @@ export function usePosePipeline() {
       for (const phase of SWING_PHASES) {
         const sample = phases[phase]
         await seekVideo(video, sample.timestampMs / 1000)
-        const imageDataUrl = renderPhaseOverlayDataUrl(video, sample.landmarks2d, phase, 480)
+        const imageDataUrl = renderPhaseOverlayDataUrl(video, sample.landmarks2d, phase, 640)
         frames.push({
           phase,
           timestampMs: sample.timestampMs,
@@ -318,6 +321,17 @@ export function usePosePipeline() {
       stage.value = 'scoring'
       progressPct.value = 82
 
+      const resolvedView: CameraView =
+        params.cameraViewMode === 'auto'
+          ? detectCameraView(phases.p1_address).view
+          : params.cameraViewMode
+
+      const resolvedContext: SwingContext = {
+        clubType: params.clubType,
+        cameraView: resolvedView,
+        goalOrIssue: params.goalOrIssue ?? null,
+      }
+
       const postFinishSamples = fineSamples.filter(
         (s) => s.timestampMs >= phases.p8_finish.timestampMs && s.timestampMs <= phases.p8_finish.timestampMs + 600,
       )
@@ -326,8 +340,10 @@ export function usePosePipeline() {
         params.profile.handedness,
         params.durationMs,
         postFinishSamples,
+        resolvedView,
+        fineSamples,
       )
-      const scoring = evaluateSwingScore(metrics, params.profile, params.context)
+      const scoring = evaluateSwingScore(metrics, params.profile, resolvedContext)
 
       // Save to PostgreSQL + MinIO/R2 + generate Gemini bilingual VI/JA advice
       stage.value = 'saving_and_coaching'
@@ -337,9 +353,9 @@ export function usePosePipeline() {
         method: 'POST',
         headers: { 'x-device-id': deviceId.value },
         body: {
-          clubType: params.context.clubType,
-          cameraView: params.context.cameraView,
-          goalOrIssue: params.context.goalOrIssue ?? null,
+          clubType: resolvedContext.clubType,
+          cameraView: resolvedContext.cameraView,
+          goalOrIssue: resolvedContext.goalOrIssue ?? null,
           metrics,
           frames,
           useLlmAdvice: params.useLlmAdvice ?? true,
@@ -349,55 +365,9 @@ export function usePosePipeline() {
       stage.value = 'done'
       progressPct.value = 100
 
-      // Fire-and-forget background video upload to MinIO (proxy) or Cloudflare R2 (presigned URL)
-      if (res.session.id) {
-        void uploadVideoInBackground(res.session.id, params.videoBlob, params.durationMs)
-      }
-
       return { metrics, scoring, report: res.session }
     } finally {
       URL.revokeObjectURL(url)
-    }
-  }
-
-  async function uploadVideoInBackground(sessionId: string, videoBlob: Blob, durationMs: number) {
-    try {
-      const contentType = videoBlob.type.includes('webm') ? 'video/webm' : 'video/mp4'
-      const { uploadUrl, objectKey, mode } = await $fetch<{
-        uploadUrl: string
-        objectKey: string
-        mode?: 'proxy' | 'presigned'
-      }>(`/api/sessions/${sessionId}/video-upload-url`, {
-        method: 'POST',
-        body: { contentType },
-      })
-
-      const headers: Record<string, string> = { 'Content-Type': contentType }
-      if (mode === 'proxy') {
-        headers['x-video-duration-ms'] = String(Math.round(durationMs))
-      }
-
-      const putRes = await fetch(uploadUrl, {
-        method: 'PUT',
-        headers,
-        body: videoBlob,
-      })
-
-      if (!putRes.ok) return
-
-      if (mode !== 'proxy') {
-        await $fetch(`/api/sessions/${sessionId}/video-confirm`, {
-          method: 'POST',
-          body: {
-            objectKey,
-            durationMs: Math.round(durationMs),
-            sizeBytes: videoBlob.size,
-            mimeType: contentType,
-          },
-        })
-      }
-    } catch {
-      // Background upload failure never disrupts the already-rendered report
     }
   }
 
@@ -407,6 +377,5 @@ export function usePosePipeline() {
     errorMessage,
     runCoarseScan,
     runFineScanAndPersist,
-    uploadVideoInBackground,
   }
 }

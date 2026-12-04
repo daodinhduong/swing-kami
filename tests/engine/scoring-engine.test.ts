@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { evaluateSwingScore } from '../../shared/engine/scoring-engine'
 import { generateRuleBasedAdvice } from '../../shared/engine/rule-advice'
 import { detectEightPhases } from '../../shared/engine/phase-detector'
+import { detectCameraView } from '../../shared/engine/camera-detector'
 import { SWING_PHASES } from '../../shared/types/pose'
 import type { ExtractedSwingMetrics, Landmark2D, PoseSample } from '../../shared/types/pose'
 import type { PlayerProfileInput } from '../../shared/types/profile'
@@ -164,5 +165,98 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
     expect(phases.p7_impact.timestampMs).toBeGreaterThanOrEqual(1500)
     expect(phases.p7_impact.timestampMs).toBeLessThanOrEqual(1700)
     expect(phases.p8_finish.timestampMs).toBeGreaterThanOrEqual(2100)
+  })
+
+  it('auto-detects face_on, dtl, and oblique camera views from P1 shoulders', () => {
+    const buildAddress = (lsX: number, rsX: number, lsZ: number, rsZ: number): PoseSample => {
+      const landmarks2d: Landmark2D[] = Array.from({ length: 29 }, () => ({ x: 0.5, y: 0.5, visibility: 1 }))
+      landmarks2d[11] = { x: lsX, y: 0.30, visibility: 1 }
+      landmarks2d[12] = { x: rsX, y: 0.30, visibility: 1 }
+      landmarks2d[23] = { x: 0.48, y: 0.55, visibility: 1 }
+      landmarks2d[24] = { x: 0.52, y: 0.55, visibility: 1 }
+
+      const worldLandmarks3d = Array.from({ length: 29 }, () => ({ x: 0, y: 0, z: 0, visibility: 1 }))
+      worldLandmarks3d[11] = { x: -(rsX - lsX), y: -0.2, z: lsZ, visibility: 1 }
+      worldLandmarks3d[12] = { x: rsX - lsX, y: -0.2, z: rsZ, visibility: 1 }
+      return { timestampMs: 0, landmarks2d, worldLandmarks3d }
+    }
+
+    const faceOn = detectCameraView(buildAddress(0.42, 0.58, 0.01, -0.01))
+    expect(faceOn.view).toBe('face_on')
+    expect(faceOn.isOblique).toBe(false)
+
+    const dtl = detectCameraView(buildAddress(0.49, 0.51, -0.18, 0.18))
+    expect(dtl.view).toBe('dtl')
+    expect(dtl.isOblique).toBe(false)
+
+    const oblique = detectCameraView(buildAddress(0.45, 0.54, -0.09, 0.09))
+    expect(oblique.isOblique).toBe(true)
+  })
+
+  it('scores a PGA/LPGA Pro Golfer DTL benchmark >= 88/100 (excellent)', () => {
+    const proProfile: PlayerProfileInput = {
+      gender: 'male',
+      age: 29,
+      heightCm: 178,
+      weightKg: 75,
+      handedness: 'right',
+      skillLevel: 'beginner',
+      injuries: [],
+      preferredLang: 'vi',
+    }
+
+    const proDtlMetrics: ExtractedSwingMetrics = {
+      ...sampleMetrics,
+      spineTiltAddressDeg: 36,
+      kneeFlexAddressDeg: 152,
+      headPitchAddressDeg: 28,
+      headLateralSwayPct: null,
+      headVerticalBobPct: 4,
+      headPitchDeltaImpactDeg: 3,
+      shoulderTurnTopDeg: 95,
+      spineTiltDeltaImpactDeg: 3,
+      tempoRatio: 3.0,
+      finishBalanceStableSec: 0.6,
+    }
+
+    const res = evaluateSwingScore(proDtlMetrics, proProfile, { clubType: 'iron_7', cameraView: 'dtl' })
+    expect(res.scoringVersion).toBe('v2.0')
+    expect(res.totalScore).toBeGreaterThanOrEqual(88)
+    expect(res.gradeTier).toBe('excellent')
+  })
+
+  it('scores a PGA/LPGA Pro Golfer Face-On benchmark >= 88/100 (excellent)', () => {
+    const proProfile: PlayerProfileInput = {
+      gender: 'male',
+      age: 29,
+      heightCm: 178,
+      weightKg: 75,
+      handedness: 'right',
+      skillLevel: 'beginner',
+      injuries: [],
+      preferredLang: 'ja',
+    }
+
+    const proFaceOnMetrics: ExtractedSwingMetrics = {
+      ...sampleMetrics,
+      headPitchAddressDeg: 26,
+      neckTurnRelativeDeg: 40,
+      headLateralSwayPct: 4,
+      headVerticalBobPct: 3,
+      headPitchDeltaImpactDeg: 3,
+      shoulderTurnTopDeg: 95,
+      hipRotationTopDeg: 50,
+      xFactorTopDeg: 45,
+      leadArmElbowDeg: 172,
+      hipLeadOverShoulderImpactDeg: 30,
+      tempoRatio: 3.0,
+      finishWeightOnLeadPct: 88,
+      finishBalanceStableSec: 0.6,
+    }
+
+    const res = evaluateSwingScore(proFaceOnMetrics, proProfile, { clubType: 'iron_7', cameraView: 'face_on' })
+    expect(res.scoringVersion).toBe('v2.0')
+    expect(res.totalScore).toBeGreaterThanOrEqual(88)
+    expect(res.gradeTier).toBe('excellent')
   })
 })

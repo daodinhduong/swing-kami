@@ -38,8 +38,10 @@
     "title": "クラブと撮影アングルを選択",
     "subtitle": "選択したクラブに合わせて基準角度を自動調整します。",
     "cameraView": "撮影アングル",
-    "dtlDesc": "後方から飛球線方向に撮影",
-    "faceOnDesc": "正面から撮影",
+    "autoView": "アングルを自動判定",
+    "autoViewDesc": "正面（Face-On）か横向き・飛球線方向（DTL）かを自動で判別します",
+    "dtlDesc": "飛球線後方から撮影（体は横向き）",
+    "faceOnDesc": "胸の正面から撮影（体は正面）",
     "selectClub": "クラブを選択（標準13本）",
     "goalLabel": "目標・現在の悩み（任意）",
     "nextToCamera": "カメラを起動 / 動画を選択 →"

@@ -14,7 +14,8 @@ export function calculateBmi(heightCm: number, weightKg: number): number {
 }
 
 /**
- * Dynamically adjusts scoring thresholds based on:
+ * Dynamically adjusts scoring thresholds (Scoring Engine v2.0) based on:
+ * - TPI / Sportsbox AI Pro & Amateur benchmarks + MediaPipe monocular projection margins
  * - 13 standard clubs (Driver -> Lob Wedge)
  * - Age (> 50 relaxes rotation expectations)
  * - BMI (>= 27 relaxes rotation expectations)
@@ -34,58 +35,58 @@ export function buildAdjustedThresholds(
 
   const appliedAdjustments: string[] = [`club:${club.shortLabel}`]
 
-  // Shoulder turn baseline: 75-95 deg (7-Iron healthy)
+  // Shoulder turn: covers Beginner 75-95 deg AND Tour Pro 90-105 deg
   let shoulderMin = 75 + club.shoulderTurnOffset
-  let shoulderMax = 95 + club.shoulderTurnOffset
+  let shoulderMax = 105 + club.shoulderTurnOffset
   if (isSenior || hasLowerBack || isHighBmi) {
     shoulderMin = Math.min(shoulderMin, 65)
-    shoulderMax = Math.min(shoulderMax, 85)
+    shoulderMax = Math.min(shoulderMax, 90)
     if (isSenior) appliedAdjustments.push('age_50_plus:relaxed_rotation')
     if (hasLowerBack) appliedAdjustments.push('injury_lower_back:relaxed_rotation')
     if (isHighBmi) appliedAdjustments.push('high_bmi:relaxed_rotation')
   }
 
-  // Neck turn baseline: 30-50 deg
-  let neckMin = 30
-  let neckMax = 50
+  // Neck turn baseline: 25-55 deg
+  let neckMin = 25
+  let neckMax = 55
   if (hasNeckShoulder) {
-    neckMin = 20
+    neckMin = 18
     neckMax = 45
     appliedAdjustments.push('injury_neck_shoulder:relaxed_neck_turn')
   }
 
-  // Knee flex baseline: 150-165 deg
-  let kneeMin = 150
-  let kneeMax = 165
+  // Knee flex baseline: 145-168 deg
+  let kneeMin = 145
+  let kneeMax = 168
   if (hasKnee) {
-    kneeMin = 155
+    kneeMin = 152
     kneeMax = 172
     appliedAdjustments.push('injury_knee:relaxed_knee_flex')
   }
 
-  // X-Factor baseline: 30-45 deg
-  const xFactorMin = isSenior || hasLowerBack ? 20 : 30
-  const xFactorMax = isSenior || hasLowerBack ? 40 : 45
+  // X-Factor: covers Amateur 25-35 deg through Tour Pro 40-55 deg
+  const xFactorMin = isSenior || hasLowerBack ? 20 : 25
+  const xFactorMax = isSenior || hasLowerBack ? 45 : 55
 
   const ranges: Record<CriterionId, ThresholdRange> = {
-    '1.1_spine_angle': { min: club.spineTiltMin, max: club.spineTiltMax, unit: '°' },
+    '1.1_spine_angle': { min: club.spineTiltMin, max: club.spineTiltMax + 6, unit: '°' },
     '1.2_knee_flex': { min: kneeMin, max: kneeMax, unit: '°' },
-    '1.3_head_neck_arms_setup': { min: 20, max: 35, unit: '°' },
+    '1.3_head_neck_arms_setup': { min: 15, max: 40, unit: '°' },
 
     '2.1_neck_turn': { min: neckMin, max: neckMax, unit: '°' },
-    '2.2_head_stability': { min: 0, max: 8, unit: '%' },
-    '2.3_anti_early_head_lift': { min: 0, max: 8, unit: '°' },
+    '2.2_head_stability': { min: 0, max: 10, unit: '%' },
+    '2.3_anti_early_head_lift': { min: 0, max: 10, unit: '°' },
 
     '3.1_shoulder_turn': { min: shoulderMin, max: shoulderMax, unit: '°' },
     '3.2_hip_xfactor': { min: xFactorMin, max: xFactorMax, unit: '°' },
-    '3.3_maintain_spine_angle': { min: 0, max: hasLowerBack ? 8 : 5, unit: '°' },
+    '3.3_maintain_spine_angle': { min: 0, max: hasLowerBack ? 9 : 7, unit: '°' },
 
-    '4.1_lead_arm_extension': { min: 160, max: 180, unit: '°' },
-    '4.2_impact_posture': { min: 20, max: 40, unit: '°' },
-    '4.3_tempo': { min: 2.5, max: 3.5, unit: ':1' },
+    '4.1_lead_arm_extension': { min: 158, max: 180, unit: '°' },
+    '4.2_impact_posture': { min: 18, max: 45, unit: '°' },
+    '4.3_tempo': { min: 2.3, max: 3.7, unit: ':1' },
 
-    '5.1_weight_shift_finish': { min: 80, max: 100, unit: '%' },
-    '5.2_finish_balance': { min: 0.3, max: 2.0, unit: 's' },
+    '5.1_weight_shift_finish': { min: 78, max: 100, unit: '%' },
+    '5.2_finish_balance': { min: 0.3, max: 2.5, unit: 's' },
   }
 
   return { ranges, appliedAdjustments }

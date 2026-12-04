@@ -2,12 +2,15 @@ import type { CameraView, ClubType, GoalOrIssue } from '../../shared/types/profi
 import type { DetectedSwingWindow, ExtractedSwingMetrics, PhaseFrameData } from '../../shared/types/pose'
 import type { ScoringResult, SwingReportDto } from '../../shared/types/scoring'
 
+export type CameraViewMode = 'auto' | CameraView
+
 /**
  * Shared client-side state across the 5-step SwingKami flow:
  * Step 1-2 (Club & View) -> Step 3 (Record/Upload) -> Step 4 (Client CV + Scoring) -> Step 5 (Report)
  */
 export function useSwingFlow() {
   const clubType = useState<ClubType>('swing_club', () => 'iron_7')
+  const cameraViewMode = useState<CameraViewMode>('swing_camera_view_mode', () => 'auto')
   const cameraView = useState<CameraView>('swing_camera_view', () => 'dtl')
   const goalOrIssue = useState<GoalOrIssue | null>('swing_goal', () => null)
 
@@ -44,6 +47,7 @@ export function useSwingFlow() {
 
   return {
     clubType,
+    cameraViewMode,
     cameraView,
     goalOrIssue,
     videoBlob,

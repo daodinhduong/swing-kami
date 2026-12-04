@@ -87,14 +87,3 @@ export const createSessionSchema = z.object({
   frames: z.array(phaseFrameInputSchema).min(1).max(8),
   useLlmAdvice: z.boolean().default(true),
 })
-
-export const videoUploadUrlSchema = z.object({
-  contentType: z.enum(['video/mp4', 'video/webm', 'video/quicktime']).default('video/mp4'),
-})
-
-export const videoConfirmSchema = z.object({
-  objectKey: z.string().min(1).max(512),
-  durationMs: z.number().int().min(0).max(120000),
-  sizeBytes: z.number().int().min(1),
-  mimeType: z.string().min(1).max(64),
-})

@@ -90,30 +90,6 @@ export async function uploadFrameImage(
   return objectKey
 }
 
-/**
- * Generate a short-lived Presigned PUT URL so the browser can upload
- * swing videos directly to Cloudflare R2 without proxying through Nuxt.
- */
-export async function getUploadPresignedUrl(
-  objectKey: string,
-  contentType: string,
-  expiresInSeconds = 600,
-) {
-  await ensureBucketExists()
-  const r2 = useR2Client()
-  const { bucket } = getR2Config()
-
-  return getSignedUrl(
-    r2,
-    new PutObjectCommand({
-      Bucket: bucket,
-      Key: objectKey,
-      ContentType: contentType,
-    }),
-    { expiresIn: expiresInSeconds },
-  )
-}
-
 export async function getMediaSignedUrl(objectKey: string, expiresInSeconds = 3600) {
   const { bucket, publicUrl, isLocalMinio } = getR2Config()
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DetectedSwingWindow } from '../../../shared/types/pose'
 
-const { videoBlob, clubType, cameraView, goalOrIssue, latestReport } = useSwingFlow()
+const { videoBlob, clubType, cameraViewMode, cameraView, goalOrIssue, latestReport } = useSwingFlow()
 const { profile, fetchProfile } = usePlayerProfile()
 const { stage, progressPct, errorMessage, runCoarseScan, runFineScanAndPersist } = usePosePipeline()
 
@@ -13,8 +13,8 @@ const stageLabels: Record<string, string> = {
   loading_model: 'Đang nạp mô hình nhận diện khớp (MediaPipe)...',
   coarse_scan: 'Vòng 1: Đang lọc đoạn swing từ video...',
   selecting_swing: 'Phát hiện nhiều cú đánh — hãy chọn 1 cú để phân tích',
-  fine_scan: 'Vòng 2: Đang đo chính xác góc khớp 5 pha...',
-  rendering_frames: 'Đang cắt 5 ảnh pha & vẽ khung xương...',
+  fine_scan: 'Vòng 2: Đang đo chính xác góc khớp 8 pha...',
+  rendering_frames: 'Đang cắt 8 ảnh pha & vẽ khung xương...',
   scoring: 'Đang chấm điểm theo hồ sơ thể trạng & loại gậy...',
   saving_and_coaching: 'Đang gọi AI Coach tư vấn song ngữ Việt–Nhật...',
   done: 'Hoàn tất!',
@@ -35,14 +35,13 @@ async function analyzeWindow(win: DetectedSwingWindow) {
       window: win,
       durationMs: videoDurationMs.value,
       profile: playerProfile,
-      context: {
-        clubType: clubType.value,
-        cameraView: cameraView.value,
-        goalOrIssue: goalOrIssue.value,
-      },
+      clubType: clubType.value,
+      cameraViewMode: cameraViewMode.value,
+      goalOrIssue: goalOrIssue.value,
       useLlmAdvice: true,
     })
 
+    cameraView.value = report.cameraView
     latestReport.value = report
     await navigateTo(`/result/${report.id}`, { replace: true })
   } catch (err) {

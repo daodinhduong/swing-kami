@@ -92,6 +92,5 @@ export interface SwingReportDto {
   adviceVi: StructuredAdvice
   adviceJa: StructuredAdvice
   adviceSource: 'rule_based' | 'llm'
-  videoUrl?: string | null
   createdAt: string
 }

@@ -38,8 +38,10 @@
     "title": "Chọn gậy & Góc quay",
     "subtitle": "Hệ thống tự động nạp bộ ngưỡng góc chuẩn theo đúng cây gậy bạn chuẩn bị đánh.",
     "cameraView": "Góc đặt camera",
-    "dtlDesc": "Quay dọc sau lưng theo hướng bóng bay",
-    "faceOnDesc": "Quay chính diện trước mặt người đánh",
+    "autoView": "Tự động nhận diện góc quay",
+    "autoViewDesc": "Hệ thống tự nhận biết góc quay chính diện (Face-On) hay đứng ngang dọc hướng đánh (DTL)",
+    "dtlDesc": "Camera đặt bên hông dọc hướng bóng bay (người đứng nghiêng ngang)",
+    "faceOnDesc": "Camera đặt trước ngực (người đứng chính diện)",
     "selectClub": "Chọn loại gậy (13 gậy tiêu chuẩn)",
     "goalLabel": "Mục tiêu / Lỗi đang gặp (tùy chọn)",
     "nextToCamera": "Mở Camera / Tải video →"

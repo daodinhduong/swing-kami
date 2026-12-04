@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { SWING_PHASES } from '../../../shared/types/pose'
 import { useDb, schema } from '../../db'
-import { getFrameSignedUrl, getMediaSignedUrl } from '../../utils/storage'
+import { getFrameSignedUrl } from '../../utils/storage'
 
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')
@@ -38,10 +38,6 @@ export default defineEventHandler(async (event) => {
     })),
   )
 
-  const videoUrl = session.videoObjectKey
-    ? await getMediaSignedUrl(session.videoObjectKey)
-    : null
-
   return {
     session: {
       id: session.id,
@@ -58,7 +54,6 @@ export default defineEventHandler(async (event) => {
       adviceVi: session.adviceVi,
       adviceJa: session.adviceJa,
       adviceSource: session.adviceSource,
-      videoUrl,
       createdAt: session.createdAt.toISOString(),
     },
   }

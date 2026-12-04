@@ -37,13 +37,14 @@ export function renderPhaseOverlayDataUrl(
   video: HTMLVideoElement,
   landmarks: Landmark2D[],
   phase: SwingPhase,
-  maxWidth = 480,
+  maxSide = 640,
 ): string {
   const vw = video.videoWidth || 640
   const vh = video.videoHeight || 854
-  const scale = Math.min(1, maxWidth / vw)
+  const scale = Math.min(1, maxSide / Math.max(vw, vh))
   const w = Math.round(vw * scale)
   const h = Math.round(vh * scale)
+  const minDim = Math.min(w, h)
 
   const canvas = document.createElement('canvas')
   canvas.width = w
@@ -56,7 +57,7 @@ export function renderPhaseOverlayDataUrl(
   // 2. Draw skeleton edges
   if (landmarks.length >= 29) {
     ctx.lineCap = 'round'
-    ctx.lineWidth = Math.max(2, Math.round(w / 160))
+    ctx.lineWidth = Math.max(2, Math.round(minDim / 150))
     ctx.strokeStyle = 'rgba(16, 185, 129, 0.92)' // Emerald
 
     for (const [aIdx, bIdx] of SKELETON_EDGES) {
@@ -79,7 +80,7 @@ export function renderPhaseOverlayDataUrl(
       ctx.save()
       ctx.setLineDash([6, 4])
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.95)'
-      ctx.lineWidth = Math.max(2, Math.round(w / 180))
+      ctx.lineWidth = Math.max(2, Math.round(minDim / 170))
       ctx.beginPath()
       ctx.moveTo(((lh.x + rh.x) / 2) * w, ((lh.y + rh.y) / 2) * h)
       ctx.lineTo(((ls.x + rs.x) / 2) * w, ((ls.y + rs.y) / 2) * h)
@@ -88,7 +89,7 @@ export function renderPhaseOverlayDataUrl(
     }
 
     // 4. Draw joints
-    const radius = Math.max(3, Math.round(w / 110))
+    const radius = Math.max(3, Math.round(minDim / 100))
     for (const idx of KEY_JOINTS) {
       const pt = landmarks[idx]
       if (!pt || (pt.visibility ?? 1) < 0.3) continue
@@ -104,7 +105,7 @@ export function renderPhaseOverlayDataUrl(
 
   // 5. Phase badge in top-left corner
   const badgeText = PHASE_BADGE[phase]
-  ctx.font = `bold ${Math.max(12, Math.round(w / 28))}px sans-serif`
+  ctx.font = `bold ${Math.max(11, Math.round(minDim / 28))}px sans-serif`
   const padX = 10
   const textW = ctx.measureText(badgeText).width
   ctx.fillStyle = 'rgba(2, 6, 23, 0.78)'

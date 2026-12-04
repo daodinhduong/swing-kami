@@ -142,7 +142,6 @@ export default defineEventHandler(async (event) => {
       adviceVi: advice.vi,
       adviceJa: advice.ja,
       adviceSource: advice.source,
-      videoUrl: null,
       createdAt: savedSession!.createdAt.toISOString(),
     },
   }

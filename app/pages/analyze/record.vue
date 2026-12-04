@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { CLUB_MAP } from '../../../shared/constants/clubs'
 
-const { clubType, cameraView, setVideoFile } = useSwingFlow()
+const { clubType, cameraViewMode, setVideoFile } = useSwingFlow()
 const {
   isCameraReady,
   isRecording,
@@ -13,7 +13,24 @@ const {
 } = useCameraRecorder(60)
 
 const videoEl = ref<HTMLVideoElement | null>(null)
+const isLandscape = ref(false)
 const { locale } = useI18n()
+
+function updateOrientation() {
+  if (typeof window === 'undefined') return
+  isLandscape.value = window.innerWidth > window.innerHeight
+}
+
+onMounted(() => {
+  updateOrientation()
+  window.addEventListener('resize', updateOrientation)
+  window.addEventListener('orientationchange', updateOrientation)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', updateOrientation)
+  window.removeEventListener('orientationchange', updateOrientation)
+})
 
 const clubLabel = computed(() =>
   locale.value === 'ja' ? CLUB_MAP[clubType.value].labelJa : CLUB_MAP[clubType.value].labelVi,
@@ -55,15 +72,18 @@ async function handleFileUpload(event: Event) {
     <div class="flex items-center justify-between">
       <div>
         <span class="text-xs font-semibold uppercase tracking-wider text-emerald-400">STEP 3</span>
-        <h1 class="text-lg font-bold text-white">{{ clubLabel }} · {{ cameraView.toUpperCase() }}</h1>
+        <h1 class="text-lg font-bold text-white">{{ clubLabel }} · {{ cameraViewMode.toUpperCase() }}</h1>
       </div>
       <NuxtLink to="/analyze" class="text-xs text-slate-400 hover:text-white">
         {{ $t('capture.changeClub') }}
       </NuxtLink>
     </div>
 
-    <div class="relative rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 aspect-[3/4] max-h-[65vh] mx-auto">
-      <video ref="videoEl" autoplay playsinline muted class="w-full h-full object-cover" />
+    <div
+      class="relative rounded-2xl overflow-hidden bg-black border border-slate-800 mx-auto transition-all"
+      :class="isLandscape ? 'aspect-video max-h-[60vh] w-full' : 'aspect-[3/4] max-h-[65vh]'"
+    >
+      <video ref="videoEl" autoplay playsinline muted class="w-full h-full object-contain bg-black" />
 
       <!-- Tap-to-enable Camera overlay (required by iOS Safari user-gesture policy) -->
       <div

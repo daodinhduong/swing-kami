@@ -1,7 +1,7 @@
 import type { CategoryId, CriterionId, GradeTier } from '../types/scoring'
 import type { SwingPhase } from '../types/pose'
 
-export const SCORING_VERSION = 'v1.0'
+export const SCORING_VERSION = 'v2.0'
 
 export interface CategoryDefinition {
   id: CategoryId

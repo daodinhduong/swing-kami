@@ -3,7 +3,7 @@ import { useDb, schema } from '../../db'
 import { deleteFrameObjects } from '../../utils/storage'
 
 /**
- * Deletes a swing session from PostgreSQL and purges its 5 phase images + video
+ * Deletes a swing session from PostgreSQL and purges its 8 phase images
  * from Cloudflare R2 / MinIO (BRD Section 7 Privacy compliance).
  */
 export default defineEventHandler(async (event) => {
@@ -29,9 +29,6 @@ export default defineEventHandler(async (event) => {
     .where(eq(schema.swingFrames.sessionId, id))
 
   const keysToDelete = frames.map((f) => f.objectKey)
-  if (session.videoObjectKey) {
-    keysToDelete.push(session.videoObjectKey)
-  }
 
   // Purge media objects from R2/MinIO, then delete DB row (cascades swing_frames)
   if (keysToDelete.length) {

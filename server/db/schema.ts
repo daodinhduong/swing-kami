@@ -154,11 +154,6 @@ export const swingSessions = pgTable(
     adviceVi: jsonb('advice_vi').$type<StructuredAdvice | null>(),
     adviceJa: jsonb('advice_ja').$type<StructuredAdvice | null>(),
     adviceSource: varchar('advice_source', { length: 32 }).default('rule_based').notNull(),
-    // Optional video clip stored in MinIO (dev) / Cloudflare R2 (prod) via Presigned URL
-    videoObjectKey: varchar('video_object_key', { length: 512 }),
-    videoDurationMs: integer('video_duration_ms'),
-    videoSizeBytes: integer('video_size_bytes'),
-    videoMimeType: varchar('video_mime_type', { length: 64 }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

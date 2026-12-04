@@ -26,7 +26,6 @@ export default defineEventHandler(async (event) => {
       totalScore: schema.swingSessions.totalScore,
       gradeTier: schema.swingSessions.gradeTier,
       scoringVersion: schema.swingSessions.scoringVersion,
-      hasVideo: schema.swingSessions.videoObjectKey,
       createdAt: schema.swingSessions.createdAt,
     })
     .from(schema.swingSessions)
@@ -37,7 +36,6 @@ export default defineEventHandler(async (event) => {
   return {
     sessions: sessions.map((s) => ({
       ...s,
-      hasVideo: Boolean(s.hasVideo),
       createdAt: s.createdAt.toISOString(),
     })),
   }
