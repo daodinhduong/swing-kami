@@ -12,6 +12,7 @@ Full training on GolfDB / custom extracted dataset:
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -49,16 +50,28 @@ class SwingPhaseNet(nn.Module):
 
 
 class SwingSequenceDataset(Dataset):
-    def __init__(self, sequences: list[np.ndarray], events: np.ndarray, sigma: float = 1.5) -> None:
+    def __init__(
+        self,
+        sequences: list[np.ndarray],
+        events: np.ndarray,
+        sigma: float = 1.5,
+        augment: bool = False,
+    ) -> None:
         self.sequences = sequences
         self.events = events
         self.sigma = sigma
+        self.augment = augment
 
     def __len__(self) -> int:
         return len(self.sequences)
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         seq = torch.tensor(self.sequences[idx], dtype=torch.float32)
+        if self.augment:
+            scale = 1.0 + float(torch.empty(1).uniform_(-0.04, 0.04).item())
+            jitter = torch.randn_like(seq) * 0.015
+            seq = seq * scale + jitter
+
         t_len = seq.shape[0]
         ev = self.events[idx]
 
@@ -188,15 +201,25 @@ def main() -> None:
         sequences, events = make_synthetic_dataset(160)
         args.epochs = min(args.epochs, 8)
     elif args.dataset and args.dataset.exists():
-        data = np.load(args.dataset, allow_pickle=True)
-        sequences = [np.asarray(s, dtype=np.float32) for s in data["sequences"]]
-        events = np.asarray(data["events"], dtype=np.int64)
+        if args.dataset.suffix.lower() == ".json":
+            items = json.loads(args.dataset.read_text(encoding="utf-8"))
+            sequences = [np.asarray(item["features"], dtype=np.float32) for item in items]
+            events = np.asarray([item["events"] for item in items], dtype=np.int64)
+            print(f"Loaded {len(sequences)} labeled swing sequences from JSON: {args.dataset}")
+        else:
+            data = np.load(args.dataset, allow_pickle=True)
+            sequences = [np.asarray(s, dtype=np.float32) for s in data["sequences"]]
+            events = np.asarray(data["events"], dtype=np.int64)
     else:
-        raise SystemExit("Pass --dataset ml/data/swing_dataset.npz or --synthetic-smoke-test")
+        raise SystemExit("Pass --dataset ml/data/swing_features_dataset.json (or .npz) or --synthetic-smoke-test")
 
-    split = max(1, int(len(sequences) * 0.85))
-    train_ds = SwingSequenceDataset(sequences[:split], events[:split])
-    val_ds = SwingSequenceDataset(sequences[split:], events[split:])
+    if len(sequences) < 2:
+        train_ds = SwingSequenceDataset(sequences, events, augment=True)
+        val_ds = SwingSequenceDataset(sequences, events, augment=False)
+    else:
+        split = min(len(sequences) - 1, max(1, int(len(sequences) * 0.85)))
+        train_ds = SwingSequenceDataset(sequences[:split], events[:split], augment=True)
+        val_ds = SwingSequenceDataset(sequences[split:], events[split:], augment=False)
 
     train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, collate_fn=collate_padded)
     val_loader = DataLoader(val_ds, batch_size=args.batch_size, shuffle=False, collate_fn=collate_padded)
