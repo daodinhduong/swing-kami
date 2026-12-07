@@ -51,6 +51,8 @@ const samples = ref<PoseSample[]>([])
 const featureRows = ref<number[][]>([])
 const currentIdx = ref(0)
 const events = ref<number[]>([0, 2, 4, 6, 8, 10, 12, 14])
+const lastStampedIdx = ref<number | null>(null)
+let stampTimer: ReturnType<typeof setTimeout> | null = null
 const dataset = ref<LabeledSampleRecord[]>([])
 
 const phaseShortLabels: Record<SwingPhase, string> = {
@@ -76,6 +78,15 @@ const isChronologicalValid = computed(() => {
   return true
 })
 
+function isPhaseInvalid(pIdx: number): boolean {
+  if (samples.value.length < 8) return false
+  const idx = events.value[pIdx]
+  if (idx === undefined || idx < 0 || idx >= samples.value.length) return true
+  if (pIdx > 0 && idx <= (events.value[pIdx - 1] ?? -1)) return true
+  if (pIdx < 7 && idx >= (events.value[pIdx + 1] ?? Infinity)) return true
+  return false
+}
+
 async function seekToIndex(idx: number) {
   if (!samples.value.length || !videoEl.value) return
   const clamped = Math.max(0, Math.min(samples.value.length - 1, idx))
@@ -94,9 +105,35 @@ function stampPhase(phaseIdx: number) {
   const next = [...events.value]
   next[phaseIdx] = currentIdx.value
   events.value = next
+  lastStampedIdx.value = phaseIdx
+  if (stampTimer) clearTimeout(stampTimer)
+  stampTimer = setTimeout(() => {
+    lastStampedIdx.value = null
+  }, 500)
+  statusMsg.value = `Đã gắn P${phaseIdx + 1} tại frame ${currentIdx.value}.`
 }
 
-function onFileSelected(e: Event) {
+const UNSUPPORTED_CODEC_MSG =
+  'Trình duyệt không giải mã được định dạng/codec video này (thường gặp với file mp4v trong GolfDB videos_160 hoặc HEVC). Hãy dùng file MP4 H.264 chuẩn; nếu bạn đã tải GolfDB videos_160.zip thì đã có nhãn sẵn, không cần gán nhãn tay.'
+
+function waitForVideoMetadata(video: HTMLVideoElement, timeoutMs = 4000): Promise<void> {
+  if (video.error || (video.readyState >= 1 && Number.isFinite(video.duration) && video.duration > 0)) {
+    return Promise.resolve()
+  }
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(done, timeoutMs)
+    function done() {
+      clearTimeout(timer)
+      video.removeEventListener('loadedmetadata', done)
+      video.removeEventListener('error', done)
+      resolve()
+    }
+    video.addEventListener('loadedmetadata', done)
+    video.addEventListener('error', done)
+  })
+}
+
+async function onFileSelected(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (!file) return
   if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
@@ -106,6 +143,17 @@ function onFileSelected(e: Event) {
   featureRows.value = []
   currentIdx.value = 0
   statusMsg.value = null
+
+  await nextTick()
+  const video = videoEl.value
+  if (video) {
+    await waitForVideoMetadata(video, 4000)
+    if (video.error) {
+      statusMsg.value = UNSUPPORTED_CODEC_MSG
+      return
+    }
+  }
+  await scanAndSuggest()
 }
 
 async function scanAndSuggest() {
@@ -116,10 +164,16 @@ async function scanAndSuggest() {
 
   try {
     const video = videoEl.value
+    if (video.error) {
+      statusMsg.value = UNSUPPORTED_CODEC_MSG
+      return
+    }
     if (!Number.isFinite(video.duration) || video.duration <= 0) {
-      await new Promise<void>((resolve) => {
-        video.onloadedmetadata = () => resolve()
-      })
+      await waitForVideoMetadata(video, 4000)
+    }
+    if (video.error || !Number.isFinite(video.duration) || video.duration <= 0) {
+      statusMsg.value = UNSUPPORTED_CODEC_MSG
+      return
     }
 
     const landmarker = await getLandmarker()
@@ -199,6 +253,8 @@ async function scanAndSuggest() {
     scanPct.value = 100
     await seekToIndex(events.value[0] ?? 0)
     statusMsg.value = `Đã quét ${extracted.length} frame & gợi ý sẵn 8 pha. Hãy kiểm tra/chỉnh lại nếu cần.`
+  } catch (err) {
+    statusMsg.value = `Lỗi khi quét video: ${err instanceof Error ? err.message : String(err)}`
   } finally {
     scanning.value = false
   }
@@ -270,7 +326,13 @@ async function importExistingJson(e: Event) {
 
 function onKeydown(e: KeyboardEvent) {
   if (!samples.value.length) return
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+  if (
+    e.target instanceof HTMLSelectElement ||
+    e.target instanceof HTMLTextAreaElement ||
+    (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'file')
+  ) {
+    return
+  }
 
   if (e.key === 'ArrowLeft') {
     e.preventDefault()
@@ -322,10 +384,16 @@ onUnmounted(() => {
         <button
           type="button"
           :disabled="!videoUrl || scanning"
-          class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-xs font-semibold text-white transition"
+          class="px-4 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500/60 hover:bg-emerald-600/30 disabled:opacity-40 text-xs font-semibold text-emerald-200 transition"
           @click="scanAndSuggest"
         >
-          {{ scanning ? `Đang quét ${scanPct}%...` : 'Quét khung xương & Gợi ý 8 pha' }}
+          {{
+            scanning
+              ? `Đang quét ${scanPct}%...`
+              : samples.length
+                ? 'Quét lại khung xương & Gợi ý 8 pha'
+                : 'Quét khung xương & Gợi ý 8 pha'
+          }}
         </button>
       </div>
 
@@ -365,7 +433,14 @@ onUnmounted(() => {
           <div
             v-for="(phase, pIdx) in SWING_PHASES"
             :key="phase"
-            class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5"
+            :class="[
+              'p-2.5 rounded-xl bg-slate-950 border space-y-1.5 transition',
+              lastStampedIdx === pIdx
+                ? 'border-emerald-400 ring-1 ring-emerald-400/50 bg-emerald-950/30'
+                : isPhaseInvalid(pIdx)
+                  ? 'border-amber-500/80 bg-amber-950/20'
+                  : 'border-slate-800',
+            ]"
           >
             <div class="flex items-center justify-between">
               <button
@@ -375,7 +450,14 @@ onUnmounted(() => {
               >
                 {{ phaseShortLabels[phase] }}
               </button>
-              <span class="text-[10px] font-mono text-emerald-400">f{{ events[pIdx] }}</span>
+              <span
+                :class="[
+                  'text-[10px] font-mono',
+                  isPhaseInvalid(pIdx) ? 'text-amber-400 font-semibold' : 'text-emerald-400',
+                ]"
+              >
+                f{{ events[pIdx] }}
+              </span>
             </div>
             <div class="flex items-center justify-between gap-2">
               <span class="text-[10px] font-mono text-slate-400">
@@ -399,10 +481,15 @@ onUnmounted(() => {
         <button
           type="button"
           :disabled="!isChronologicalValid"
-          class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 font-semibold text-sm text-white transition"
+          :class="[
+            'w-full py-3 rounded-xl font-semibold text-sm transition',
+            isChronologicalValid
+              ? 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer'
+              : 'bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-700',
+          ]"
           @click="saveCurrentToDataset"
         >
-          Lưu mẫu này vào Dataset
+          {{ isChronologicalValid ? 'Lưu mẫu này vào Dataset' : 'Chưa thể lưu — cần chỉnh P1 < P2 < ... < P8' }}
         </button>
       </div>
     </div>
@@ -422,7 +509,12 @@ onUnmounted(() => {
           <button
             type="button"
             :disabled="!dataset.length"
-            class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-xs font-semibold text-white"
+            :class="[
+              'px-3 py-1.5 rounded-lg text-xs font-semibold transition',
+              dataset.length
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer'
+                : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700',
+            ]"
             @click="downloadDatasetJson"
           >
             Tải xuống swing_features_dataset.json

@@ -1,8 +1,11 @@
 """
 Extract [T, 32] MediaPipe skeleton feature sequences + 8-event frame indices
-from GolfDB (golfDB.pkl + videos_160/) or a custom JSON annotation file.
+from GolfDB (golfDB.mat or golfDB.pkl + videos_160/) or a custom JSON annotation file.
 
-Usage (GolfDB):
+Usage (GolfDB .mat):
+  python ml/extract_golfdb.py --golfdb-mat /content/golfdb/data/golfDB.mat --video-dir /content/videos_160 --out ml/data/golfdb_dataset.npz
+
+Usage (GolfDB .pkl):
   python ml/extract_golfdb.py --golfdb-pkl data/golfDB.pkl --video-dir data/videos_160 --out ml/data/swing_dataset.npz
 
 Usage (Custom JSON list of { "video": "...", "events": [f1..f8], "handedness": "right" }):
@@ -13,19 +16,80 @@ from __future__ import annotations
 
 import argparse
 import json
+import urllib.request
 from pathlib import Path
 
 import cv2
 import mediapipe as mp
 import numpy as np
-import pandas as pd
 
 from features import extract_phase_feature_matrix
+
+POSE_TASK_URL = (
+    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+    "pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
+)
+
+
+class PoseExtractor:
+    """Unified pose landmark extractor supporting both mp.solutions.pose and mediapipe.tasks."""
+
+    def __init__(self) -> None:
+        if hasattr(mp, "solutions") and hasattr(mp.solutions, "pose"):
+            self._mode = "solutions"
+            self._pose = mp.solutions.pose.Pose(
+                static_image_mode=False,
+                model_complexity=1,
+                min_detection_confidence=0.4,
+            )
+            self._landmarker = None
+        else:
+            from mediapipe.tasks import python as mp_tasks
+            from mediapipe.tasks.python import vision as mp_vision
+
+            model_path = Path("ml/data/pose_landmarker_lite.task")
+            model_path.parent.mkdir(parents=True, exist_ok=True)
+            if not model_path.exists():
+                print(f"Downloading MediaPipe pose landmarker model to {model_path}...")
+                urllib.request.urlretrieve(POSE_TASK_URL, str(model_path))
+
+            base_options = mp_tasks.BaseOptions(model_asset_path=str(model_path))
+            options = mp_vision.PoseLandmarkerOptions(
+                base_options=base_options,
+                running_mode=mp_vision.RunningMode.IMAGE,
+                num_poses=1,
+                min_pose_detection_confidence=0.4,
+                min_pose_presence_confidence=0.4,
+            )
+            self._mode = "tasks"
+            self._pose = None
+            self._landmarker = mp_vision.PoseLandmarker.create_from_options(options)
+
+    def detect(self, rgb: np.ndarray) -> np.ndarray | None:
+        if self._mode == "solutions":
+            assert self._pose is not None
+            res = self._pose.process(rgb)
+            if res.pose_landmarks:
+                return np.array([[lm.x, lm.y] for lm in res.pose_landmarks.landmark], dtype=np.float32)
+            return None
+
+        assert self._landmarker is not None
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))
+        res = self._landmarker.detect(mp_image)
+        if res.pose_landmarks:
+            return np.array([[lm.x, lm.y] for lm in res.pose_landmarks[0]], dtype=np.float32)
+        return None
+
+    def close(self) -> None:
+        if self._pose is not None:
+            self._pose.close()
+        if self._landmarker is not None:
+            self._landmarker.close()
 
 
 def extract_video_features(
     video_path: Path,
-    pose_detector: mp.solutions.pose.Pose,
+    pose_detector: PoseExtractor,
     handedness: str = "right",
 ) -> np.ndarray | None:
     cap = cv2.VideoCapture(str(video_path))
@@ -43,9 +107,8 @@ def extract_video_features(
         if not ok:
             break
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        res = pose_detector.process(rgb)
-        if res.pose_landmarks:
-            pts = np.array([[lm.x, lm.y] for lm in res.pose_landmarks.landmark], dtype=np.float32)
+        pts = pose_detector.detect(rgb)
+        if pts is not None:
             last_valid = pts
         else:
             pts = last_valid.copy()
@@ -61,57 +124,104 @@ def extract_video_features(
     return extract_phase_feature_matrix(landmarks_seq, timestamps_ms, handedness=handedness)
 
 
+def _normalize_golfdb_events(raw_events: np.ndarray) -> np.ndarray | None:
+    ev = np.asarray(raw_events, dtype=np.int64).reshape(-1)
+    # GolfDB stores [start, p1, p2, p3, p4, p5, p6, p7, p8, end];
+    # videos_160/{id}.mp4 is trimmed starting at raw_events[0].
+    if len(ev) == 10:
+        ev = ev[1:9] - ev[0]
+    if len(ev) != 8:
+        return None
+    if not np.all(ev >= 0) or not np.all(np.diff(ev) > 0):
+        return None
+    return ev
+
+
+def _load_golfdb_entries(golfdb_mat: Path | None, golfdb_pkl: Path | None) -> list[tuple[int, np.ndarray]]:
+    entries: list[tuple[int, np.ndarray]] = []
+    if golfdb_mat is not None:
+        from scipy.io import loadmat
+
+        mat = loadmat(str(golfdb_mat))
+        rows = mat["golfDB"][0]
+        for entry in rows:
+            vid_id = int(np.asarray(entry["id"]).item())
+            raw_ev = np.asarray(entry["events"]).squeeze().astype(np.int64)
+            entries.append((vid_id, raw_ev))
+    elif golfdb_pkl is not None:
+        import pandas as pd
+
+        df = pd.read_pickle(golfdb_pkl)
+        for _, row in df.iterrows():
+            vid_id = int(row["id"])
+            raw_ev = np.asarray(row["events"], dtype=np.int64)
+            entries.append((vid_id, raw_ev))
+    return entries
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--golfdb-mat", type=Path, help="Path to GolfDB metadata .mat (golfDB.mat)")
     parser.add_argument("--golfdb-pkl", type=Path, help="Path to GolfDB metadata pickle (golfDB.pkl)")
     parser.add_argument("--video-dir", type=Path, help="Directory with GolfDB cropped videos (videos_160/)")
     parser.add_argument("--custom-json", type=Path, help="Path to custom JSON label file")
+    parser.add_argument("--max-videos", type=int, default=0, help="Optional cap on processed videos (0 = all)")
     parser.add_argument("--out", type=Path, default=Path("ml/data/swing_dataset.npz"))
     args = parser.parse_args()
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    pose = mp.solutions.pose.Pose(static_image_mode=False, model_complexity=1, min_detection_confidence=0.4)
+    pose = PoseExtractor()
 
     sequences: list[np.ndarray] = []
     events_list: list[np.ndarray] = []
+    processed = 0
 
-    if args.golfdb_pkl and args.video_dir:
-        df = pd.read_pickle(args.golfdb_pkl)
-        for _, row in df.iterrows():
-            vid_id = row["id"]
-            vid_path = args.video_dir / f"{vid_id}.mp4"
-            if not vid_path.exists():
-                continue
-            raw_events = np.array(row["events"], dtype=np.int64)
-            # GolfDB stores [start, p1, p2, p3, p4, p5, p6, p7, p8, end]; keep middle 8 events
-            if len(raw_events) == 10:
-                raw_events = raw_events[1:9]
-            if len(raw_events) != 8:
-                continue
+    try:
+        if (args.golfdb_mat or args.golfdb_pkl) and args.video_dir:
+            entries = _load_golfdb_entries(args.golfdb_mat, args.golfdb_pkl)
+            print(f"Loaded {len(entries)} GolfDB metadata entries. Scanning videos in {args.video_dir}...")
+            for vid_id, raw_events in entries:
+                if args.max_videos > 0 and len(sequences) >= args.max_videos:
+                    break
+                vid_path = args.video_dir / f"{vid_id}.mp4"
+                if not vid_path.exists():
+                    continue
+                events = _normalize_golfdb_events(raw_events)
+                if events is None:
+                    continue
 
-            feats = extract_video_features(vid_path, pose, handedness="right")
-            if feats is None or np.max(raw_events) >= len(feats):
-                continue
+                processed += 1
+                feats = extract_video_features(vid_path, pose, handedness="right")
+                if feats is None or int(np.max(events)) >= len(feats):
+                    continue
 
-            sequences.append(feats)
-            events_list.append(raw_events)
+                sequences.append(feats)
+                events_list.append(events)
+                if processed % 50 == 0:
+                    print(f"  Processed {processed} videos -> kept {len(sequences)} valid sequences")
 
-    elif args.custom_json:
-        items = json.loads(args.custom_json.read_text(encoding="utf-8"))
-        for item in items:
-            vid_path = Path(item["video"])
-            ev = np.array(item["events"], dtype=np.int64)
-            if len(ev) != 8 or not vid_path.exists():
-                continue
-            feats = extract_video_features(vid_path, pose, handedness=item.get("handedness", "right"))
-            if feats is None or np.max(ev) >= len(feats):
-                continue
-            sequences.append(feats)
-            events_list.append(ev)
-    else:
-        raise SystemExit("Provide either (--golfdb-pkl and --video-dir) or --custom-json.")
+        elif args.custom_json:
+            items = json.loads(args.custom_json.read_text(encoding="utf-8"))
+            for item in items:
+                if args.max_videos > 0 and len(sequences) >= args.max_videos:
+                    break
+                vid_path = Path(item["video"])
+                ev = np.array(item["events"], dtype=np.int64)
+                if len(ev) != 8 or not vid_path.exists():
+                    continue
+                processed += 1
+                feats = extract_video_features(vid_path, pose, handedness=item.get("handedness", "right"))
+                if feats is None or int(np.max(ev)) >= len(feats):
+                    continue
+                sequences.append(feats)
+                events_list.append(ev)
+                if processed % 50 == 0:
+                    print(f"  Processed {processed} videos -> kept {len(sequences)} valid sequences")
+        else:
+            raise SystemExit("Provide either (--golfdb-mat/--golfdb-pkl and --video-dir) or --custom-json.")
+    finally:
+        pose.close()
 
-    pose.close()
     if not sequences:
         raise SystemExit("No valid sequences extracted.")
 
@@ -120,7 +230,7 @@ def main() -> None:
         sequences=np.array(sequences, dtype=object),
         events=np.stack(events_list),
     )
-    print(f"Saved {len(sequences)} labeled swing sequences to {args.out}")
+    print(f"Saved {len(sequences)} labeled swing sequences (from {processed} scanned videos) to {args.out}")
 
 
 if __name__ == "__main__":
