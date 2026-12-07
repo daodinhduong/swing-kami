@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 import urllib.request
 from pathlib import Path
 
@@ -50,19 +51,20 @@ class PoseExtractor:
             model_path = Path("ml/data/pose_landmarker_lite.task")
             model_path.parent.mkdir(parents=True, exist_ok=True)
             if not model_path.exists():
-                print(f"Downloading MediaPipe pose landmarker model to {model_path}...")
+                print(f"Downloading MediaPipe pose landmarker model to {model_path}...", flush=True)
                 urllib.request.urlretrieve(POSE_TASK_URL, str(model_path))
 
             base_options = mp_tasks.BaseOptions(model_asset_path=str(model_path))
             options = mp_vision.PoseLandmarkerOptions(
                 base_options=base_options,
-                running_mode=mp_vision.RunningMode.IMAGE,
+                running_mode=mp_vision.RunningMode.VIDEO,
                 num_poses=1,
                 min_pose_detection_confidence=0.4,
                 min_pose_presence_confidence=0.4,
             )
             self._mode = "tasks"
             self._pose = None
+            self._ts_ms = 0
             self._landmarker = mp_vision.PoseLandmarker.create_from_options(options)
 
     def detect(self, rgb: np.ndarray) -> np.ndarray | None:
@@ -74,8 +76,9 @@ class PoseExtractor:
             return None
 
         assert self._landmarker is not None
+        self._ts_ms += 33
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))
-        res = self._landmarker.detect(mp_image)
+        res = self._landmarker.detect_for_video(mp_image, self._ts_ms)
         if res.pose_landmarks:
             return np.array([[lm.x, lm.y] for lm in res.pose_landmarks[0]], dtype=np.float32)
         return None
@@ -91,21 +94,35 @@ def extract_video_features(
     video_path: Path,
     pose_detector: PoseExtractor,
     handedness: str = "right",
-) -> np.ndarray | None:
+    target_frames: int = 56,
+) -> tuple[np.ndarray, int] | None:
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         return None
 
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    landmarks_seq: list[np.ndarray] = []
-    timestamps_ms: list[float] = []
-    last_valid = np.full((33, 2), 0.5, dtype=np.float32)
-
-    frame_idx = 0
+    raw_frames: list[np.ndarray] = []
     while True:
         ok, frame = cap.read()
         if not ok:
             break
+        raw_frames.append(frame)
+    cap.release()
+
+    if len(raw_frames) < 12:
+        return None
+
+    step = max(1, len(raw_frames) // target_frames) if target_frames > 0 else 1
+    sampled_frames = raw_frames[::step]
+    if len(sampled_frames) < 12:
+        sampled_frames = raw_frames
+        step = 1
+
+    landmarks_seq: list[np.ndarray] = []
+    timestamps_ms: list[float] = []
+    last_valid = np.full((33, 2), 0.5, dtype=np.float32)
+
+    for idx, frame in enumerate(sampled_frames):
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         pts = pose_detector.detect(rgb)
         if pts is not None:
@@ -114,14 +131,26 @@ def extract_video_features(
             pts = last_valid.copy()
 
         landmarks_seq.append(pts)
-        timestamps_ms.append((frame_idx / fps) * 1000.0)
-        frame_idx += 1
+        timestamps_ms.append((idx * step / fps) * 1000.0)
 
-    cap.release()
-    if len(landmarks_seq) < 12:
+    feats = extract_phase_feature_matrix(landmarks_seq, timestamps_ms, handedness=handedness)
+    return feats, step
+
+
+def _remap_events(events: np.ndarray, step: int, seq_len: int) -> np.ndarray | None:
+    if seq_len < 8:
         return None
-
-    return extract_phase_feature_matrix(landmarks_seq, timestamps_ms, handedness=handedness)
+    remapped = np.round(events / float(step)).astype(np.int64)
+    remapped = np.clip(remapped, 0, seq_len - 1)
+    for k in range(1, 8):
+        remapped[k] = max(remapped[k], remapped[k - 1] + 1)
+    if remapped[-1] >= seq_len:
+        remapped[-1] = seq_len - 1
+        for k in range(6, -1, -1):
+            remapped[k] = min(remapped[k], remapped[k + 1] - 1)
+    if remapped[0] < 0 or not np.all(np.diff(remapped) > 0):
+        return None
+    return remapped
 
 
 def _normalize_golfdb_events(raw_events: np.ndarray) -> np.ndarray | None:
@@ -165,6 +194,7 @@ def main() -> None:
     parser.add_argument("--golfdb-pkl", type=Path, help="Path to GolfDB metadata pickle (golfDB.pkl)")
     parser.add_argument("--video-dir", type=Path, help="Directory with GolfDB cropped videos (videos_160/)")
     parser.add_argument("--custom-json", type=Path, help="Path to custom JSON label file")
+    parser.add_argument("--target-frames", type=int, default=56, help="Subsample slow-mo videos to ~N frames (0 = keep all)")
     parser.add_argument("--max-videos", type=int, default=0, help="Optional cap on processed videos (0 = all)")
     parser.add_argument("--out", type=Path, default=Path("ml/data/swing_dataset.npz"))
     args = parser.parse_args()
@@ -175,11 +205,16 @@ def main() -> None:
     sequences: list[np.ndarray] = []
     events_list: list[np.ndarray] = []
     processed = 0
+    started = time.monotonic()
 
     try:
         if (args.golfdb_mat or args.golfdb_pkl) and args.video_dir:
             entries = _load_golfdb_entries(args.golfdb_mat, args.golfdb_pkl)
-            print(f"Loaded {len(entries)} GolfDB metadata entries. Scanning videos in {args.video_dir}...")
+            total_entries = len(entries)
+            print(
+                f"Loaded {total_entries} GolfDB entries. Extracting ~{args.target_frames} frames/video from {args.video_dir}...",
+                flush=True,
+            )
             for vid_id, raw_events in entries:
                 if args.max_videos > 0 and len(sequences) >= args.max_videos:
                     break
@@ -191,17 +226,31 @@ def main() -> None:
                     continue
 
                 processed += 1
-                feats = extract_video_features(vid_path, pose, handedness="right")
-                if feats is None or int(np.max(events)) >= len(feats):
+                extracted = extract_video_features(
+                    vid_path,
+                    pose,
+                    handedness="right",
+                    target_frames=args.target_frames,
+                )
+                if extracted is None:
+                    continue
+                feats, step = extracted
+                remapped = _remap_events(events, step, len(feats))
+                if remapped is None:
                     continue
 
                 sequences.append(feats)
-                events_list.append(events)
-                if processed % 50 == 0:
-                    print(f"  Processed {processed} videos -> kept {len(sequences)} valid sequences")
+                events_list.append(remapped)
+                if processed % 25 == 0:
+                    elapsed = time.monotonic() - started
+                    print(
+                        f"  Processed {processed}/{total_entries} videos | kept {len(sequences)} | elapsed {elapsed:.0f}s",
+                        flush=True,
+                    )
 
         elif args.custom_json:
             items = json.loads(args.custom_json.read_text(encoding="utf-8"))
+            total_items = len(items)
             for item in items:
                 if args.max_videos > 0 and len(sequences) >= args.max_videos:
                     break
@@ -210,13 +259,26 @@ def main() -> None:
                 if len(ev) != 8 or not vid_path.exists():
                     continue
                 processed += 1
-                feats = extract_video_features(vid_path, pose, handedness=item.get("handedness", "right"))
-                if feats is None or int(np.max(ev)) >= len(feats):
+                extracted = extract_video_features(
+                    vid_path,
+                    pose,
+                    handedness=item.get("handedness", "right"),
+                    target_frames=args.target_frames,
+                )
+                if extracted is None:
+                    continue
+                feats, step = extracted
+                remapped = _remap_events(ev, step, len(feats))
+                if remapped is None:
                     continue
                 sequences.append(feats)
-                events_list.append(ev)
-                if processed % 50 == 0:
-                    print(f"  Processed {processed} videos -> kept {len(sequences)} valid sequences")
+                events_list.append(remapped)
+                if processed % 25 == 0:
+                    elapsed = time.monotonic() - started
+                    print(
+                        f"  Processed {processed}/{total_items} videos | kept {len(sequences)} | elapsed {elapsed:.0f}s",
+                        flush=True,
+                    )
         else:
             raise SystemExit("Provide either (--golfdb-mat/--golfdb-pkl and --video-dir) or --custom-json.")
     finally:
@@ -230,7 +292,11 @@ def main() -> None:
         sequences=np.array(sequences, dtype=object),
         events=np.stack(events_list),
     )
-    print(f"Saved {len(sequences)} labeled swing sequences (from {processed} scanned videos) to {args.out}")
+    elapsed = time.monotonic() - started
+    print(
+        f"Saved {len(sequences)} labeled swing sequences (from {processed} scanned videos in {elapsed:.1f}s) to {args.out}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":
