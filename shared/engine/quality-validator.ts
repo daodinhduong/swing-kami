@@ -14,7 +14,7 @@ const RIGHT_ANKLE = 28
 export function validatePoseQuality(samples: PoseSample[]): VideoQualityResult {
   const issues: VideoQualityResult['issues'] = []
 
-  if (samples.length < 10) {
+  if (samples.length < 10){
     issues.push('video_too_short')
     return { isValid: false, issues }
   }
