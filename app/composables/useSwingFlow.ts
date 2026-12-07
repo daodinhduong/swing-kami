@@ -37,6 +37,8 @@ export function useSwingFlow() {
   const localMetrics = useState<ExtractedSwingMetrics | null>('swing_local_metrics', () => null)
   const localScoring = useState<ScoringResult | null>('swing_local_scoring', () => null)
   const localFrames = useState<PhaseFrameData[]>('swing_local_frames', () => [])
+  const phaseDetectorSource = useState<'ml_onnx' | 'rule_kinematic'>('swing_phase_source', () => 'rule_kinematic')
+  const phaseDetectorConfidence = useState<number | null>('swing_phase_confidence', () => null)
   const latestReport = useState<SwingReportDto | null>('swing_latest_report', () => null)
 
   function setVideoFile(blob: Blob) {
@@ -75,6 +77,8 @@ export function useSwingFlow() {
     localMetrics,
     localScoring,
     localFrames,
+    phaseDetectorSource,
+    phaseDetectorConfidence,
     latestReport,
     setVideoFile,
     resetCapture,

@@ -6,6 +6,8 @@ import type { CategoryScore } from '../../../shared/types/scoring'
 const props = defineProps<{
   frames: PhaseFrameData[]
   categories: CategoryScore[]
+  detectorSource?: 'ml_onnx' | 'rule_kinematic'
+  detectorConfidence?: number | null
 }>()
 
 const orderedFrames = computed(() =>
@@ -65,9 +67,23 @@ const allCriteria = computed(() => props.categories.flatMap((c) => c.criteria))
 <template>
   <section class="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-5">
     <div class="space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-sm font-semibold text-slate-200">{{ $t('report.eightPhases') }}</h2>
-        <span class="text-[11px] text-slate-400">Chạm ảnh để phóng to</span>
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <h2 class="text-sm font-semibold text-slate-200 truncate">{{ $t('report.eightPhases') }}</h2>
+          <span
+            v-if="detectorSource"
+            class="shrink-0 px-2 py-0.5 rounded text-[10px] font-semibold border"
+            :class="detectorSource === 'ml_onnx'
+              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+              : 'bg-slate-800 border-slate-700 text-slate-400'"
+          >
+            {{ detectorSource === 'ml_onnx' ? 'ML ONNX' : 'Kinematic Rule' }}
+            <template v-if="detectorSource === 'ml_onnx' && detectorConfidence != null">
+              · {{ Math.round(detectorConfidence * 100) }}%
+            </template>
+          </span>
+        </div>
+        <span class="shrink-0 text-[11px] text-slate-400">Chạm ảnh để phóng to</span>
       </div>
 
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">

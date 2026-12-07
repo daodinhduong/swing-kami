@@ -4,7 +4,15 @@ import type { SwingReportDto } from '../../../shared/types/scoring'
 
 const route = useRoute()
 const { locale } = useI18n()
+const { phaseDetectorSource, phaseDetectorConfidence, latestReport } = useSwingFlow()
 const sessionId = computed(() => String(route.params.id))
+
+const activeDetectorSource = computed(() =>
+  latestReport.value?.id === sessionId.value ? phaseDetectorSource.value : undefined,
+)
+const activeDetectorConfidence = computed(() =>
+  latestReport.value?.id === sessionId.value ? phaseDetectorConfidence.value : undefined,
+)
 
 const { data, pending, error } = await useFetch<{ session: SwingReportDto }>(
   () => `/api/sessions/${sessionId.value}`,
@@ -67,8 +75,13 @@ async function handleDelete() {
     <!-- Block 3: 5 Category Bars -->
     <ReportCategoryBars :categories="report.scoring.categories" />
 
-    <!-- Block 4: 5 Phase Images & Angle Table -->
-    <ReportPhaseGallery :frames="report.frames" :categories="report.scoring.categories" />
+    <!-- Block 4: 8 Phase Images & Angle Table -->
+    <ReportPhaseGallery
+      :frames="report.frames"
+      :categories="report.scoring.categories"
+      :detector-source="activeDetectorSource"
+      :detector-confidence="activeDetectorConfidence"
+    />
 
     <!-- Block 5: Bilingual AI Advice -->
     <ReportAiAdviceCard :advice="activeAdvice" :source="report.adviceSource" />

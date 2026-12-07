@@ -15,6 +15,7 @@ import type {
 } from '../../shared/types/pose'
 import type { CameraView, ClubType, GoalOrIssue, PlayerProfileInput, SwingContext } from '../../shared/types/profile'
 import type { ScoringResult, SwingReportDto } from '../../shared/types/scoring'
+import { detectEightPhasesWithML } from '../utils/phase-ml-runner'
 import { extractNamedLandmarks, renderPhaseOverlayDataUrl } from '../utils/skeleton-drawer'
 
 export type PipelineStage =
@@ -263,7 +264,13 @@ export function usePosePipeline() {
     cameraViewMode: 'auto' | CameraView
     goalOrIssue?: GoalOrIssue | null
     useLlmAdvice?: boolean
-  }): Promise<{ metrics: ExtractedSwingMetrics; scoring: ScoringResult; report: SwingReportDto }> {
+  }): Promise<{
+    metrics: ExtractedSwingMetrics
+    scoring: ScoringResult
+    report: SwingReportDto
+    phaseSource: 'ml_onnx' | 'rule_kinematic'
+    phaseConfidence?: number
+  }> {
     errorMessage.value = null
     stage.value = 'fine_scan'
     progressPct.value = 40
@@ -345,7 +352,19 @@ export function usePosePipeline() {
         }
 
         fineSamples.sort((a, b) => a.timestampMs - b.timestampMs)
-        phases = detectEightPhases(fineSamples, params.profile.handedness) ?? phases
+      }
+
+      const mlResult = await detectEightPhasesWithML(fineSamples, params.profile.handedness)
+      let phaseSource: 'ml_onnx' | 'rule_kinematic' = 'rule_kinematic'
+      let phaseConfidence: number | undefined
+      if (mlResult) {
+        phases = mlResult.phases
+        phaseSource = mlResult.source
+        phaseConfidence = mlResult.confidence
+        console.info(
+          `[SwingKami Phase] source=${mlResult.source}`,
+          mlResult.confidence != null ? `confidence=${mlResult.confidence}` : '',
+        )
       }
 
       // Render 8 skeleton-overlay frames in chronological order (P1 -> P8)
@@ -415,7 +434,7 @@ export function usePosePipeline() {
       stage.value = 'done'
       progressPct.value = 100
 
-      return { metrics, scoring, report: res.session }
+      return { metrics, scoring, report: res.session, phaseSource, phaseConfidence }
     } finally {
       URL.revokeObjectURL(url)
     }

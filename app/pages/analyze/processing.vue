@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import type { DetectedSwingWindow } from '../../../shared/types/pose'
 
-const { videoBlob, clubType, cameraViewMode, cameraView, goalOrIssue, testModeNoLlm, restoreTestModeFromStorage, latestReport } = useSwingFlow()
+const {
+  videoBlob,
+  clubType,
+  cameraViewMode,
+  cameraView,
+  goalOrIssue,
+  testModeNoLlm,
+  restoreTestModeFromStorage,
+  phaseDetectorSource,
+  phaseDetectorConfidence,
+  latestReport,
+} = useSwingFlow()
 const { profile, fetchProfile } = usePlayerProfile()
 const { stage, progressPct, errorMessage, runCoarseScan, runFineScanAndPersist } = usePosePipeline()
 
@@ -33,7 +44,7 @@ async function analyzeWindow(win: DetectedSwingWindow) {
 
   try {
     restoreTestModeFromStorage()
-    const { report } = await runFineScanAndPersist({
+    const { report, phaseSource, phaseConfidence } = await runFineScanAndPersist({
       videoBlob: videoBlob.value,
       window: win,
       durationMs: videoDurationMs.value,
@@ -45,6 +56,8 @@ async function analyzeWindow(win: DetectedSwingWindow) {
     })
 
     cameraView.value = report.cameraView
+    phaseDetectorSource.value = phaseSource
+    phaseDetectorConfidence.value = phaseConfidence ?? null
     latestReport.value = report
     await navigateTo(`/result/${report.id}`, { replace: true })
   } catch (err) {
