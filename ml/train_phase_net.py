@@ -146,19 +146,32 @@ def evaluate_tolerance_accuracy(
 
 
 def export_onnx(model: SwingPhaseNet, out_path: Path) -> None:
+    import inspect
+    import onnx
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     model_cpu = model.cpu().eval()
     dummy = torch.randn(1, 48, 32, dtype=torch.float32)
-    torch.onnx.export(
-        model_cpu,
-        dummy,
-        str(out_path),
-        input_names=["features"],
-        output_names=["logits"],
-        dynamic_axes={"features": {1: "seq_len"}, "logits": {1: "seq_len"}},
-        opset_version=17,
-    )
-    print(f"Exported ONNX model to {out_path} ({out_path.stat().st_size / 1024:.1f} KB)")
+
+    export_kwargs: dict = {
+        "input_names": ["features"],
+        "output_names": ["logits"],
+        "dynamic_axes": {"features": {1: "seq_len"}, "logits": {1: "seq_len"}},
+        "opset_version": 17,
+    }
+    if "dynamo" in inspect.signature(torch.onnx.export).parameters:
+        export_kwargs["dynamo"] = False
+
+    torch.onnx.export(model_cpu, dummy, str(out_path), **export_kwargs)
+
+    # Guarantee a single self-contained .onnx file with all weights inlined
+    proto = onnx.load(str(out_path), load_external_data=True)
+    ext_data_path = Path(f"{out_path}.data")
+    if ext_data_path.exists():
+        ext_data_path.unlink()
+    onnx.save_model(proto, str(out_path), save_as_external_data=False)
+
+    print(f"Exported self-contained ONNX model to {out_path} ({out_path.stat().st_size / 1024:.1f} KB)")
 
 
 def main() -> None:
