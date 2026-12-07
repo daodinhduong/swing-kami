@@ -61,13 +61,24 @@ export interface OcclusionFlag {
   reason: string
 }
 
+export interface ProSimilarityResult {
+  source: 'golfdb_1400' | 'biomechanical_prior'
+  sampleCount: number
+  overallSimilarity: number // 0 - 100
+  phaseScores: Partial<Record<SwingPhase, number>>
+  strongestPhase: SwingPhase | null
+  weakestPhase: SwingPhase | null
+}
+
 export interface ScoringResult {
   scoringVersion: string
   totalScore: number // 0 - 100
+  biomechanicalScore?: number // 0 - 100 before blending Pro similarity
   gradeTier: GradeTier
   categories: CategoryScore[]
   occlusionFlags: OcclusionFlag[]
   appliedAdjustments: string[]
+  proSimilarity?: ProSimilarityResult
 }
 
 export interface StructuredAdvice {

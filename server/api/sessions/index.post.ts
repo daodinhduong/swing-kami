@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
+import { evaluateProSimilarity } from '../../../shared/engine/pro-similarity'
 import { evaluateSwingScore } from '../../../shared/engine/scoring-engine'
 import { useDb, schema } from '../../db'
 import { generateBilingualCoachAdvice } from '../../services/llm-coach.service'
@@ -48,11 +49,17 @@ export default defineEventHandler(async (event) => {
   const { clubType, cameraView, goalOrIssue, metrics, frames, useLlmAdvice } = parsed.data
 
   // 1. Deterministic server-side verification of the 100-point score (< 5ms)
-  const scoring = evaluateSwingScore(metrics, profile, {
-    clubType,
-    cameraView,
-    goalOrIssue: goalOrIssue ?? null,
-  })
+  const proSimilarity = evaluateProSimilarity(frames, profile.handedness, cameraView)
+  const scoring = evaluateSwingScore(
+    metrics,
+    profile,
+    {
+      clubType,
+      cameraView,
+      goalOrIssue: goalOrIssue ?? null,
+    },
+    proSimilarity,
+  )
 
   // 2. Upload 5 phase frames to Cloudflare R2 (or MinIO) + generate bilingual advice in parallel
   const sessionId = randomUUID()

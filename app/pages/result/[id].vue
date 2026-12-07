@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CLUB_MAP } from '../../../shared/constants/clubs'
+import { SWING_PHASES } from '../../../shared/types/pose'
 import type { SwingReportDto } from '../../../shared/types/scoring'
 
 const route = useRoute()
@@ -71,6 +72,58 @@ async function handleDelete() {
       :grade-tier="report.gradeTier"
       :summary="activeAdvice.summary"
     />
+
+    <!-- Block 2b: GolfDB Pro Similarity (shown when Pro reference scoring is active) -->
+    <div
+      v-if="report.scoring.proSimilarity"
+      class="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-white">
+            Độ giống chuẩn Pro GolfDB ({{ report.scoring.proSimilarity.sampleCount }} video)
+          </h2>
+          <p v-if="report.scoring.biomechanicalScore != null" class="text-[11px] text-slate-400">
+            Sinh cơ học: <span class="font-mono text-slate-200">{{ report.scoring.biomechanicalScore }}</span>
+            · Chuẩn Pro: <span class="font-mono text-emerald-300">{{ report.scoring.proSimilarity.overallSimilarity }}%</span>
+          </p>
+        </div>
+        <span
+          :class="[
+            'px-2.5 py-1 rounded-full text-xs font-bold font-mono',
+            report.scoring.proSimilarity.overallSimilarity >= 80
+              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
+              : report.scoring.proSimilarity.overallSimilarity >= 60
+                ? 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
+                : 'bg-rose-500/15 text-rose-300 border border-rose-500/40',
+          ]"
+        >
+          {{ report.scoring.proSimilarity.overallSimilarity }}%
+        </span>
+      </div>
+
+      <div class="grid grid-cols-4 sm:grid-cols-8 gap-2">
+        <div
+          v-for="(phase, idx) in SWING_PHASES"
+          :key="phase"
+          class="rounded-xl bg-slate-950 border border-slate-800 px-2 py-2 text-center"
+        >
+          <div class="text-[10px] font-semibold text-slate-400">P{{ idx + 1 }}</div>
+          <div
+            :class="[
+              'text-xs font-bold font-mono mt-0.5',
+              (report.scoring.proSimilarity.phaseScores[phase] ?? 0) >= 80
+                ? 'text-emerald-400'
+                : (report.scoring.proSimilarity.phaseScores[phase] ?? 0) >= 60
+                  ? 'text-amber-400'
+                  : 'text-rose-400',
+            ]"
+          >
+            {{ report.scoring.proSimilarity.phaseScores[phase] != null ? `${report.scoring.proSimilarity.phaseScores[phase]}%` : '—' }}
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- Block 3: 5 Category Bars -->
     <ReportCategoryBars :categories="report.scoring.categories" />

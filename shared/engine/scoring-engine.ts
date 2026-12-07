@@ -7,6 +7,7 @@ import type {
   CriterionId,
   CriterionScore,
   OcclusionFlag,
+  ProSimilarityResult,
   ScoringResult,
   ThresholdRange,
 } from '../types/scoring'
@@ -100,6 +101,7 @@ export function evaluateSwingScore(
   metrics: ExtractedSwingMetrics,
   profile: PlayerProfileInput,
   context: SwingContext,
+  proSimilarity?: ProSimilarityResult | null,
 ): ScoringResult {
   const { ranges, appliedAdjustments } = buildAdjustedThresholds(profile, context.clubType)
   const observability = CAMERA_OBSERVABILITY[context.cameraView]
@@ -190,17 +192,32 @@ export function evaluateSwingScore(
     }
   })
 
-  const totalScore = Math.min(
+  const biomechanicalScore = Math.min(
     100,
     Math.max(0, Math.round(scoredCriteria.reduce((sum, c) => sum + c.score, 0))),
   )
 
+  const totalScore = proSimilarity
+    ? Math.min(
+        100,
+        Math.max(
+          0,
+          Math.round(biomechanicalScore * 0.5 + proSimilarity.overallSimilarity * 0.5),
+        ),
+      )
+    : biomechanicalScore
+
+  const finalAdjustments = proSimilarity
+    ? [...appliedAdjustments, 'pro_reference_golfdb']
+    : appliedAdjustments
+
   return {
     scoringVersion: SCORING_VERSION,
     totalScore,
+    ...(proSimilarity ? { biomechanicalScore, proSimilarity } : {}),
     gradeTier: resolveGradeTier(totalScore),
     categories,
     occlusionFlags,
-    appliedAdjustments,
+    appliedAdjustments: finalAdjustments,
   }
 }
