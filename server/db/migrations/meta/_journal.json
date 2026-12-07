@@ -15,6 +15,20 @@
       "when": 1796348712138,
       "tag": "0001_overjoyed_blackheart",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796367878048,
+      "tag": "0002_swing_phase_8_phases",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796374997828,
+      "tag": "0003_swing_phase_hsgolf_8_steps",
+      "breakpoints": true
     }
   ]
 }

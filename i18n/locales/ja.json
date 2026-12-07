@@ -82,11 +82,11 @@
   "phase": {
     "p1_address": "P1 アドレス",
     "p2_takeaway": "P2 テイクバック",
-    "p3_halfway_back": "P3 ハーフウェイバック",
+    "p3_backswing": "P3 バックスイング",
     "p4_top": "P4 トップ",
-    "p5_transition": "P5 切り返し",
-    "p6_delivery": "P6 デリバリー",
-    "p7_impact": "P7 インパクト",
+    "p5_downswing": "P5 ダウンスイング",
+    "p6_impact": "P6 インパクト",
+    "p7_follow_through": "P7 フォロースルー",
     "p8_finish": "P8 フィニッシュ"
   },
   "criterion": {

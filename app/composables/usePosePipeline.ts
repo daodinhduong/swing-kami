@@ -315,15 +315,15 @@ export function usePosePipeline() {
         throw new Error('Không nhận diện được đủ 8 pha cú swing. Hãy quay lại rõ toàn thân.')
       }
 
-      // Micro-refinement (~30fps) around fast P4 -> P7 downswing so P5 & P6 hit exact anatomical positions
+      // Micro-refinement (~30fps) around the fast P4 -> P7 downswing/follow-through so P5, P6 & P7 hit exact anatomical positions
       const downswingCount = fineSamples.filter(
-        (s) => s.timestampMs >= phases!.p4_top.timestampMs && s.timestampMs <= phases!.p7_impact.timestampMs,
+        (s) => s.timestampMs >= phases!.p4_top.timestampMs && s.timestampMs <= phases!.p7_follow_through.timestampMs,
       ).length
 
       if (downswingCount < 10) {
         const microStartSec = Math.max(0, (phases.p4_top.timestampMs - 120) / 1000)
-        const microEndSec = Math.min(durationSec, (phases.p7_impact.timestampMs + 120) / 1000)
-        const microFrames = 14
+        const microEndSec = Math.min(durationSec, (phases.p7_follow_through.timestampMs + 120) / 1000)
+        const microFrames = 18
         const microStep = Math.max(0.02, (microEndSec - microStartSec) / microFrames)
         const existingTs = new Set(fineSamples.map((s) => s.timestampMs))
 

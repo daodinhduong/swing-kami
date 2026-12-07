@@ -129,11 +129,11 @@ export function extractMetricsFromPhases(
 
   const addr = phases.p1_address.landmarks2d
   const top = phases.p4_top.landmarks2d
-  const imp = phases.p7_impact.landmarks2d
+  const imp = phases.p6_impact.landmarks2d
   const fin = phases.p8_finish.landmarks2d
 
   const spineTiltAddressDeg = computeSpineTilt(phases.p1_address)
-  const spineTiltImpactDeg = computeSpineTilt(phases.p7_impact)
+  const spineTiltImpactDeg = computeSpineTilt(phases.p6_impact)
   const spineTiltDeltaImpactDeg =
     spineTiltAddressDeg !== null && spineTiltImpactDeg !== null
       ? Math.abs(spineTiltImpactDeg - spineTiltAddressDeg)
@@ -210,9 +210,9 @@ export function extractMetricsFromPhases(
       ? angleBetweenPoints(imp[leadShoulderIdx], imp[leadElbowIdx], imp[leadWristIdx])
       : null
 
-  // Relative yaw separation at Impact (P1 -> P7)
-  const shoulderImpactDeg = computeRelativeYawDeg(phases.p1_address, phases.p7_impact, LEFT_SHOULDER, RIGHT_SHOULDER)
-  const hipImpactDeg = computeRelativeYawDeg(phases.p1_address, phases.p7_impact, LEFT_HIP, RIGHT_HIP)
+  // Relative yaw separation at Impact (P1 -> P6)
+  const shoulderImpactDeg = computeRelativeYawDeg(phases.p1_address, phases.p6_impact, LEFT_SHOULDER, RIGHT_SHOULDER)
+  const hipImpactDeg = computeRelativeYawDeg(phases.p1_address, phases.p6_impact, LEFT_HIP, RIGHT_HIP)
   const hipLeadOverShoulderImpactDeg =
     hipImpactDeg !== null && shoulderImpactDeg !== null
       ? Math.abs(hipImpactDeg - shoulderImpactDeg)
@@ -245,7 +245,7 @@ export function extractMetricsFromPhases(
   }
 
   const backswingDurationMs = Math.max(150, Math.round(phases.p4_top.timestampMs - takeawayStartMs))
-  const downswingDurationMs = Math.max(100, phases.p7_impact.timestampMs - phases.p4_top.timestampMs)
+  const downswingDurationMs = Math.max(100, phases.p6_impact.timestampMs - phases.p4_top.timestampMs)
   const tempoRatio = Number((backswingDurationMs / downswingDurationMs).toFixed(2))
 
   // Finish weight shift proxy (Face-On): pelvis X relative to lead vs trail ankle
