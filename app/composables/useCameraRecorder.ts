@@ -109,7 +109,7 @@ export function useCameraRecorder(maxSeconds = 60) {
       mediaRecorder.stop()
     }
     if (timerId) {
-      clearInterval(timerId)
+      clearInterval(timerId) 
       timerId = null
     }
   }
