@@ -88,6 +88,18 @@ export interface StructuredAdvice {
   drills: string[]
 }
 
+export interface SwingSessionSummaryDto {
+  id: string
+  clubType: ClubType
+  cameraView: CameraView
+  goalOrIssue: GoalOrIssue | null
+  totalScore: number
+  gradeTier: GradeTier
+  scoringVersion: string
+  thumbnailUrl: string | null
+  createdAt: string
+}
+
 export interface SwingReportDto {
   id: string
   profileId: string

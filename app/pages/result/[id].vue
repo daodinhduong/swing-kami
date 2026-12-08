@@ -61,7 +61,6 @@ async function handleDelete() {
     <div class="flex items-center justify-between text-xs text-slate-400">
       <div>
         <span class="font-semibold text-white">{{ clubLabel }}</span>
-        · {{ report.cameraView.toUpperCase() }}
       </div>
       <span>{{ new Date(report.createdAt).toLocaleString(locale === 'ja' ? 'ja-JP' : 'vi-VN') }}</span>
     </div>

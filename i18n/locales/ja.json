@@ -1,5 +1,6 @@
 {
   "nav": {
+    "history": "履歴",
     "profile": "プロフィール"
   },
   "common": {
@@ -35,7 +36,7 @@
     "saveContinue": "保存して次へ"
   },
   "setup": {
-    "title": "クラブと撮影アングルを選択",
+    "title": "クラブを選択",
     "subtitle": "選択したクラブに合わせて基準角度を自動調整します。",
     "cameraView": "撮影アングル",
     "autoView": "アングルを自動判定",
@@ -121,6 +122,26 @@
     "newSwing": "もう一度撮影",
     "changeClub": "クラブ変更",
     "deleteSession": "データ削除"
+  },
+  "history": {
+    "title": "分析履歴",
+    "subtitle": "スコアの推移を確認し、過去のスイング分析を振り返れます。",
+    "totalSwings": "分析回数",
+    "avgScore": "平均スコア",
+    "bestScore": "最高スコア",
+    "trendTitle": "直近スコア推移",
+    "allClubs": "すべて",
+    "allViews": "全アングル",
+    "today": "今日",
+    "yesterday": "昨日",
+    "emptyTitle": "まだ分析履歴がありません",
+    "emptyDesc": "最初のスイングを撮影またはアップロードして、上達の記録を始めましょう。",
+    "emptyCta": "最初のスイングを分析する",
+    "noFilterMatch": "選択した条件に一致する履歴はありません。",
+    "clearFilters": "フィルターを解除",
+    "delete": "削除",
+    "confirmDelete": "削除する？",
+    "deviceNote": "履歴はこの端末のブラウザに紐づけて保存されています。"
   },
   "disclaimer": {
     "scopeAndMedical": "ご注意：SwingKamiは身体の関節画像に基づく技術分析です（クラブフェース角や飛距離は計測対象外）。コメントはスポーツ技術の参考情報であり、怪我のある方の医療相談に代わるものではありません。"

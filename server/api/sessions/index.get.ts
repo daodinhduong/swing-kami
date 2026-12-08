@@ -1,5 +1,8 @@
-import { desc, eq } from 'drizzle-orm'
+import { desc, eq, inArray } from 'drizzle-orm'
 import { useDb, schema } from '../../db'
+import { getFrameSignedUrl } from '../../utils/storage'
+
+const THUMBNAIL_PHASE_PRIORITY = ['p6_impact', 'p4_top', 'p1_address'] as const
 
 export default defineEventHandler(async (event) => {
   const deviceId = getHeader(event, 'x-device-id')?.trim()
@@ -23,6 +26,7 @@ export default defineEventHandler(async (event) => {
       id: schema.swingSessions.id,
       clubType: schema.swingSessions.clubType,
       cameraView: schema.swingSessions.cameraView,
+      goalOrIssue: schema.swingSessions.goalOrIssue,
       totalScore: schema.swingSessions.totalScore,
       gradeTier: schema.swingSessions.gradeTier,
       scoringVersion: schema.swingSessions.scoringVersion,
@@ -33,10 +37,58 @@ export default defineEventHandler(async (event) => {
     .orderBy(desc(schema.swingSessions.createdAt))
     .limit(50)
 
-  return {
-    sessions: sessions.map((s) => ({
-      ...s,
-      createdAt: s.createdAt.toISOString(),
-    })),
+  if (!sessions.length) {
+    return { sessions: [] }
   }
+
+  const sessionIds = sessions.map((s) => s.id)
+  const frames = await db
+    .select({
+      sessionId: schema.swingFrames.sessionId,
+      phase: schema.swingFrames.phase,
+      objectKey: schema.swingFrames.objectKey,
+    })
+    .from(schema.swingFrames)
+    .where(inArray(schema.swingFrames.sessionId, sessionIds))
+
+  const framesBySession = new Map<string, Array<{ phase: string; objectKey: string }>>()
+  for (const frame of frames) {
+    const list = framesBySession.get(frame.sessionId) ?? []
+    list.push({ phase: frame.phase, objectKey: frame.objectKey })
+    framesBySession.set(frame.sessionId, list)
+  }
+
+  const enriched = await Promise.all(
+    sessions.map(async (s) => {
+      const sessionFrames = framesBySession.get(s.id) ?? []
+      let chosenKey: string | null = null
+      for (const preferred of THUMBNAIL_PHASE_PRIORITY) {
+        const match = sessionFrames.find((f) => f.phase === preferred)
+        if (match) {
+          chosenKey = match.objectKey
+          break
+        }
+      }
+      if (!chosenKey && sessionFrames[0]) {
+        chosenKey = sessionFrames[0].objectKey
+      }
+
+      let thumbnailUrl: string | null = null
+      if (chosenKey) {
+        try {
+          thumbnailUrl = await getFrameSignedUrl(chosenKey)
+        } catch {
+          thumbnailUrl = null
+        }
+      }
+
+      return {
+        ...s,
+        thumbnailUrl,
+        createdAt: s.createdAt.toISOString(),
+      }
+    }),
+  )
+
+  return { sessions: enriched }
 })

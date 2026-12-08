@@ -1,5 +1,6 @@
 {
   "nav": {
+    "history": "Lịch sử",
     "profile": "Hồ sơ"
   },
   "common": {
@@ -35,7 +36,7 @@
     "saveContinue": "Lưu hồ sơ & Tiếp tục"
   },
   "setup": {
-    "title": "Chọn gậy & Góc quay",
+    "title": "Chọn gậy đánh",
     "subtitle": "Hệ thống tự động nạp bộ ngưỡng góc chuẩn theo đúng cây gậy bạn chuẩn bị đánh.",
     "cameraView": "Góc đặt camera",
     "autoView": "Tự động nhận diện góc quay",
@@ -121,6 +122,26 @@
     "newSwing": "Quay cú mới",
     "changeClub": "Đổi gậy khác",
     "deleteSession": "Xóa dữ liệu"
+  },
+  "history": {
+    "title": "Lịch sử đánh giá",
+    "subtitle": "Theo dõi tiến bộ điểm số và xem lại từng cú swing đã chấm.",
+    "totalSwings": "Tổng cú chấm",
+    "avgScore": "Điểm TB",
+    "bestScore": "Cao nhất",
+    "trendTitle": "Xu hướng điểm gần đây",
+    "allClubs": "Tất cả gậy",
+    "allViews": "Tất cả góc",
+    "today": "Hôm nay",
+    "yesterday": "Hôm qua",
+    "emptyTitle": "Chưa có cú swing nào được chấm",
+    "emptyDesc": "Hãy quay hoặc tải video cú đánh đầu tiên để bắt đầu theo dõi tiến bộ của bạn.",
+    "emptyCta": "Phân tích cú swing đầu tiên",
+    "noFilterMatch": "Không có phiên chấm nào khớp bộ lọc hiện tại.",
+    "clearFilters": "Xóa bộ lọc",
+    "delete": "Xóa",
+    "confirmDelete": "Chắc chắn?",
+    "deviceNote": "Lịch sử được lưu gắn với trình duyệt trên thiết bị này."
   },
   "disclaimer": {
     "scopeAndMedical": "Lưu ý: SwingKami phân tích kỹ thuật dựa trên hình ảnh các khớp cơ thể (chưa đo góc mặt gậy hay khoảng cách bóng). Các nhận xét chỉ mang tính tham khảo kỹ thuật thể thao, không thay thế tư vấn y khoa đối với người có chấn thương."

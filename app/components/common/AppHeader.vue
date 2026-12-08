@@ -25,8 +25,16 @@ function toggleLocale() {
           {{ locale === 'vi' ? 'VI / 日本語' : '日本語 / VI' }}
         </button>
         <NuxtLink
+          to="/history"
+          active-class="bg-emerald-600/20 border-emerald-500/40 text-emerald-300"
+          class="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-transparent text-slate-200 transition"
+        >
+          {{ $t('nav.history') }}
+        </NuxtLink>
+        <NuxtLink
           to="/profile"
-          class="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
+          active-class="bg-emerald-600/20 border-emerald-500/40 text-emerald-300"
+          class="px-2.5 py-1 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-transparent text-slate-200 transition"
         >
           {{ $t('nav.profile') }}
         </NuxtLink>

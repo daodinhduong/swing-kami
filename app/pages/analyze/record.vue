@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { CLUB_MAP } from '../../../shared/constants/clubs'
 
-const { clubType, cameraViewMode, setVideoFile } = useSwingFlow()
+const { clubType, setVideoFile } = useSwingFlow()
 const {
   isCameraReady,
   isRecording,
@@ -72,7 +72,7 @@ async function handleFileUpload(event: Event) {
     <div class="flex items-center justify-between">
       <div>
         <span class="text-xs font-semibold uppercase tracking-wider text-emerald-400">STEP 3</span>
-        <h1 class="text-lg font-bold text-white">{{ clubLabel }} · {{ cameraViewMode.toUpperCase() }}</h1>
+        <h1 class="text-lg font-bold text-white">{{ clubLabel }}</h1>
       </div>
       <NuxtLink to="/analyze" class="text-xs text-slate-400 hover:text-white">
         {{ $t('capture.changeClub') }}

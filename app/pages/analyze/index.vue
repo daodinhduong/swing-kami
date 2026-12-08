@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { GoalOrIssue } from '../../../shared/types/profile'
 
-const { clubType, cameraViewMode, goalOrIssue, testModeNoLlm, setTestModeNoLlm, restoreTestModeFromStorage } = useSwingFlow()
+const { clubType, goalOrIssue, testModeNoLlm, setTestModeNoLlm, restoreTestModeFromStorage } = useSwingFlow()
 const { profile, fetchProfile } = usePlayerProfile()
 
 const goals: Array<{ id: GoalOrIssue | null; key: string }> = [
@@ -26,56 +26,6 @@ onMounted(async () => {
       <h1 class="text-xl font-bold text-white">{{ $t('setup.title') }}</h1>
       <p class="text-sm text-slate-400">{{ $t('setup.subtitle') }}</p>
     </div>
-
-    <section class="space-y-2.5">
-      <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-300">
-        {{ $t('setup.cameraView') }}
-      </h2>
-      <div class="space-y-2.5">
-        <button
-          type="button"
-          class="w-full p-3.5 rounded-xl border text-left transition flex items-center justify-between gap-3"
-          :class="cameraViewMode === 'auto'
-            ? 'bg-emerald-600/20 border-emerald-400 text-white'
-            : 'bg-slate-900 border-slate-800 text-slate-300'"
-          @click="cameraViewMode = 'auto'"
-        >
-          <div>
-            <div class="text-sm font-semibold">{{ $t('setup.autoView') }}</div>
-            <div class="text-xs text-slate-400 mt-0.5">{{ $t('setup.autoViewDesc') }}</div>
-          </div>
-          <span class="shrink-0 px-2 py-0.5 rounded bg-emerald-500/20 text-[10px] font-semibold text-emerald-300">
-            AUTO
-          </span>
-        </button>
-
-        <div class="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            class="p-3.5 rounded-xl border text-left transition"
-            :class="cameraViewMode === 'dtl'
-              ? 'bg-emerald-600/20 border-emerald-400 text-white'
-              : 'bg-slate-900 border-slate-800 text-slate-300'"
-            @click="cameraViewMode = 'dtl'"
-          >
-            <div class="text-sm font-semibold">Down-The-Line (DTL)</div>
-            <div class="text-xs text-slate-400 mt-0.5">{{ $t('setup.dtlDesc') }}</div>
-          </button>
-
-          <button
-            type="button"
-            class="p-3.5 rounded-xl border text-left transition"
-            :class="cameraViewMode === 'face_on'
-              ? 'bg-emerald-600/20 border-emerald-400 text-white'
-              : 'bg-slate-900 border-slate-800 text-slate-300'"
-            @click="cameraViewMode = 'face_on'"
-          >
-            <div class="text-sm font-semibold">Face-On</div>
-            <div class="text-xs text-slate-400 mt-0.5">{{ $t('setup.faceOnDesc') }}</div>
-          </button>
-        </div>
-      </div>
-    </section>
 
     <section class="space-y-2.5">
       <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-300">

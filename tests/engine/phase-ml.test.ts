@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { extractPhaseFeatureMatrix, PHASE_ML_FEATURE_DIM } from '../../shared/engine/phase-ml-features'
-import { decodeMonotonicPhases } from '../../shared/engine/phase-viterbi'
+import { decodeMonotonicPhases, decodeMultiSwingWindows } from '../../shared/engine/phase-viterbi'
 import type { Landmark2D, PoseSample } from '../../shared/types/pose'
 
 function buildPose(
@@ -98,5 +98,48 @@ describe('Phase ML Feature Extractor & Viterbi Decoder', () => {
       expect(decoded.indices[k]!).toBeGreaterThan(decoded.indices[k - 1]!)
     }
     expect(decoded.avgConfidence).toBeGreaterThan(0.5)
+  })
+
+  it('detects multiple swings from ONNX logits and bounds each window by P1_address and P8_finish', () => {
+    // 80 coarse frames at 5fps (200ms/frame -> 16 seconds)
+    const T = 80
+    const numClasses = 9
+    const timestampsMs = Array.from({ length: T }, (_, i) => i * 200)
+    const logits = new Float32Array(T * numClasses).fill(0)
+
+    // Strong background everywhere by default
+    for (let t = 0; t < T; t++) {
+      logits[t * numClasses] = 3.0
+    }
+
+    // Swing 1: P1 at frame 10 (2000ms), P4 at 14, P6 at 16 (3200ms), P8 at 21 (4200ms)
+    logits[10 * numClasses + 1] = 6.0
+    logits[14 * numClasses + 4] = 6.0
+    logits[16 * numClasses + 6] = 7.0
+    logits[21 * numClasses + 8] = 6.5
+
+    // Swing 2: P1 at frame 45 (9000ms), P4 at 50, P6 at 52 (10400ms), P8 at 58 (11600ms)
+    logits[45 * numClasses + 1] = 6.0
+    logits[50 * numClasses + 4] = 6.0
+    logits[52 * numClasses + 6] = 7.0
+    logits[58 * numClasses + 8] = 6.5
+
+    // Isolated false spike at frame 33 (6600ms) with NO backswing or finish context -> must be rejected
+    logits[33 * numClasses + 6] = 4.0
+
+    const windows = decodeMultiSwingWindows(logits, timestampsMs, numClasses)
+    expect(windows).toHaveLength(2)
+
+    // Swing 1 checks: impact ~3200ms, start <= 2000ms (P1), end >= 4200ms (P8 + pad)
+    expect(windows[0]!.impactMs).toBe(3200)
+    expect(windows[0]!.startMs).toBeLessThanOrEqual(2000)
+    expect(windows[0]!.endMs).toBeGreaterThanOrEqual(4200)
+
+    // Swing 2 checks: impact ~10400ms, start <= 9000ms (P1), end >= 11600ms (P8 + pad)
+    expect(windows[1]!.impactMs).toBe(10400)
+    expect(windows[1]!.startMs).toBeLessThanOrEqual(9000)
+    expect(windows[1]!.endMs).toBeGreaterThanOrEqual(11600)
+    // Windows do not overlap
+    expect(windows[1]!.startMs).toBeGreaterThanOrEqual(windows[0]!.impactMs)
   })
 })

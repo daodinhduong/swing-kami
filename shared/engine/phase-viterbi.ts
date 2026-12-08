@@ -1,3 +1,5 @@
+import type { DetectedSwingWindow } from '../types/pose'
+
 export interface ViterbiDecodeResult {
   indices: number[]
   avgConfidence: number
@@ -101,4 +103,194 @@ export function decodeMonotonicPhases(
     indices,
     avgConfidence: Number(avgConfidence.toFixed(4)),
   }
+}
+
+export interface MultiSwingDecodeOptions {
+  minImpactScore?: number
+  minSwingGapMs?: number
+  maxBackswingLookbackMs?: number
+  maxFinishLookaheadMs?: number
+  addressPadMs?: number
+  finishPadMs?: number
+}
+
+/**
+ * Multi-swing window detector over frame-level ONNX logits [T, 9]
+ * (class 0 = background, classes 1..8 = P1_address..P8_finish).
+ *
+ * Uses P5/P6/P7 probability peaks to locate every real swing's impact,
+ * verifies swing context (backswing P1..P4 or finish P7..P8), and uses
+ * P1_address & P8_finish probability peaks to accurately bound [startMs, endMs]
+ * so each window captures the full Address -> Finish (+ post-finish balance) arc.
+ */
+export function decodeMultiSwingWindows(
+  logits: Float32Array | number[],
+  timestampsMs: number[],
+  numClasses = 9,
+  options: MultiSwingDecodeOptions = {},
+): DetectedSwingWindow[] {
+  const T = timestampsMs.length
+  if (T < 8 || numClasses < 9 || logits.length < T * numClasses) return []
+
+  const minImpactScore = options.minImpactScore ?? 0.14
+  const minSwingGapMs = options.minSwingGapMs ?? 2200
+  const maxBackswingLookbackMs = options.maxBackswingLookbackMs ?? 6000
+  const maxFinishLookaheadMs = options.maxFinishLookaheadMs ?? 5000
+  const addressPadMs = options.addressPadMs ?? 500
+  const finishPadMs = options.finishPadMs ?? 700
+
+  // 1. Row-wise softmax probabilities [T, 9]
+  const probs = new Float32Array(T * numClasses)
+  for (let t = 0; t < T; t++) {
+    const rowStart = t * numClasses
+    let maxVal = Number.NEGATIVE_INFINITY
+    for (let c = 0; c < numClasses; c++) {
+      const v = logits[rowStart + c]!
+      if (v > maxVal) maxVal = v
+    }
+    let sumExp = 0
+    for (let c = 0; c < numClasses; c++) {
+      const e = Math.exp(logits[rowStart + c]! - maxVal)
+      probs[rowStart + c] = e
+      sumExp += e
+    }
+    const inv = sumExp > 0 ? 1 / sumExp : 0
+    for (let c = 0; c < numClasses; c++) {
+      probs[rowStart + c] = probs[rowStart + c]! * inv
+    }
+  }
+
+  const pAt = (t: number, cls: number) => probs[t * numClasses + cls]!
+
+  // 2. Swing-impact core score: weighted P5 (downswing) + P6 (impact) + P7 (follow-through)
+  const rawImpact = new Float32Array(T)
+  for (let t = 0; t < T; t++) {
+    rawImpact[t] = pAt(t, 5) + 1.5 * pAt(t, 6) + pAt(t, 7)
+  }
+
+  // Light 3-point smoothing [0.25, 0.5, 0.25] to bridge 5fps coarse sampling gaps
+  const impactScore = new Float32Array(T)
+  for (let t = 0; t < T; t++) {
+    const prev = rawImpact[Math.max(0, t - 1)]!
+    const curr = rawImpact[t]!
+    const next = rawImpact[Math.min(T - 1, t + 1)]!
+    impactScore[t] = 0.25 * prev + 0.5 * curr + 0.25 * next
+  }
+
+  // 3. Collect local maxima that have genuine swing context (nearby backswing P1..P4 AND finish P7..P8)
+  const contextLookbackMs = Math.min(2800, maxBackswingLookbackMs)
+  const contextLookaheadMs = Math.min(2800, maxFinishLookaheadMs)
+  const candidates: Array<{ idx: number; score: number }> = []
+  for (let t = 1; t < T - 1; t++) {
+    const s = impactScore[t]!
+    if (s < minImpactScore) continue
+    if (s < impactScore[t - 1]! || s < impactScore[t + 1]!) continue
+
+    const ts = timestampsMs[t]!
+    let maxBackswing = 0
+    let maxFinish = 0
+
+    for (let j = t - 1; j >= 0 && ts - timestampsMs[j]! <= contextLookbackMs; j--) {
+      const bs = pAt(j, 1) + pAt(j, 2) + pAt(j, 3) + pAt(j, 4)
+      if (bs > maxBackswing) maxBackswing = bs
+    }
+    for (let j = t + 1; j < T && timestampsMs[j]! - ts <= contextLookaheadMs; j++) {
+      const fin = pAt(j, 7) + pAt(j, 8)
+      if (fin > maxFinish) maxFinish = fin
+    }
+
+    // Require both nearby backswing and finish confirmation to reject practice waggles / noise spikes
+    if (maxBackswing < 0.08 || maxFinish < 0.08) continue
+
+    // Refine exact impact frame within +/-1 around local peak using raw P6 + P5/P7
+    let bestIdx = t
+    let bestRaw = rawImpact[t]!
+    for (let offset = -1; offset <= 1; offset++) {
+      const k = t + offset
+      if (k >= 0 && k < T && rawImpact[k]! > bestRaw) {
+        bestRaw = rawImpact[k]!
+        bestIdx = k
+      }
+    }
+
+    candidates.push({ idx: bestIdx, score: s + 0.15 * (maxBackswing + maxFinish) })
+  }
+
+  if (!candidates.length) return []
+
+  // 4. Temporal Non-Maximum Suppression (keep highest-scoring peak per >= minSwingGapMs window)
+  candidates.sort((a, b) => b.score - a.score)
+  const kept: Array<{ idx: number; score: number }> = []
+  for (const cand of candidates) {
+    const ts = timestampsMs[cand.idx]!
+    const overlaps = kept.some((k) => Math.abs(timestampsMs[k.idx]! - ts) < minSwingGapMs)
+    if (!overlaps) {
+      kept.push(cand)
+    }
+  }
+  kept.sort((a, b) => a.idx - b.idx)
+
+  // 5. Bound each swing cleanly using P1_address (before impact) and P8_finish (after impact)
+  const firstMs = timestampsMs[0]!
+  const lastMs = timestampsMs[T - 1]!
+  const windows: DetectedSwingWindow[] = []
+  let prevEndMs = firstMs
+
+  for (let k = 0; k < kept.length; k++) {
+    const impactIdx = kept[k]!.idx
+    const impactMs = timestampsMs[impactIdx]!
+    const nextImpactMs = k + 1 < kept.length ? timestampsMs[kept[k + 1]!.idx]! : lastMs
+
+    const leftCapMs = Math.max(firstMs, prevEndMs, impactMs - maxBackswingLookbackMs)
+    const rightCapMs =
+      k + 1 < kept.length
+        ? Math.min(lastMs, impactMs + (nextImpactMs - impactMs) * 0.6, impactMs + maxFinishLookaheadMs)
+        : Math.min(lastMs, impactMs + maxFinishLookaheadMs)
+
+    // Locate P1_address peak before impact
+    let bestAddrIdx = -1
+    let bestAddrProb = 0.06
+    for (let j = impactIdx - 1; j >= 0; j--) {
+      const tj = timestampsMs[j]!
+      if (tj < leftCapMs) break
+      const addrProb = pAt(j, 1) + 0.3 * pAt(j, 2)
+      if (addrProb > bestAddrProb) {
+        bestAddrProb = addrProb
+        bestAddrIdx = j
+      }
+    }
+
+    // Locate P8_finish peak after impact
+    let bestFinishIdx = -1
+    let bestFinishProb = 0.06
+    for (let j = impactIdx + 1; j < T; j++) {
+      const tj = timestampsMs[j]!
+      if (tj > rightCapMs) break
+      const finProb = pAt(j, 8) + 0.35 * pAt(j, 7)
+      if (finProb > bestFinishProb) {
+        bestFinishProb = finProb
+        bestFinishIdx = j
+      }
+    }
+
+    const rawStartMs =
+      bestAddrIdx >= 0 ? timestampsMs[bestAddrIdx]! - addressPadMs : impactMs - 1800
+    const rawEndMs =
+      bestFinishIdx >= 0 ? timestampsMs[bestFinishIdx]! + finishPadMs : impactMs + 1400
+
+    const startMs = Math.round(Math.max(leftCapMs, Math.min(impactMs - 400, rawStartMs)))
+    const endMs = Math.round(Math.min(lastMs, Math.max(impactMs + 500, Math.min(rightCapMs + finishPadMs, rawEndMs))))
+
+    windows.push({
+      id: `swing_${k + 1}`,
+      impactMs: Math.round(impactMs),
+      startMs,
+      endMs,
+      peakWristSpeed: Number(Math.min(1, kept[k]!.score).toFixed(3)),
+    })
+
+    prevEndMs = bestFinishIdx >= 0 ? timestampsMs[bestFinishIdx]! : Math.min(endMs, impactMs + 800)
+  }
+
+  return windows
 }

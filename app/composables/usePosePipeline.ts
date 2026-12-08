@@ -2,7 +2,7 @@ import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision'
 import { detectCameraView } from '../../shared/engine/camera-detector'
 import { evaluateSwingScore } from '../../shared/engine/scoring-engine'
 import { extractMetricsFromPhases } from '../../shared/engine/angle-calculator'
-import { detectEightPhases, detectSwingWindows } from '../../shared/engine/phase-detector'
+import { detectEightPhases } from '../../shared/engine/phase-detector'
 import { validatePoseQuality } from '../../shared/engine/quality-validator'
 import { SWING_PHASES } from '../../shared/types/pose'
 import type {
@@ -13,9 +13,9 @@ import type {
   PhaseFrameData,
   PoseSample,
 } from '../../shared/types/pose'
-import type { CameraView, ClubType, GoalOrIssue, PlayerProfileInput, SwingContext } from '../../shared/types/profile'
+import type { CameraView, ClubType, GoalOrIssue, Handedness, PlayerProfileInput, SwingContext } from '../../shared/types/profile'
 import type { ScoringResult, SwingReportDto } from '../../shared/types/scoring'
-import { detectEightPhasesWithML } from '../utils/phase-ml-runner'
+import { detectEightPhasesWithML, detectSwingWindowsWithML } from '../utils/phase-ml-runner'
 import { extractNamedLandmarks, renderPhaseOverlayDataUrl } from '../utils/skeleton-drawer'
 
 export type PipelineStage =
@@ -164,7 +164,10 @@ export function usePosePipeline() {
    * Pass 1: Coarse Scan (~5 fps, 320px, lite model) for clips > 10s.
    * For short clips (<= 10s), skips coarse cropping so the full swing arc is preserved.
    */
-  async function runCoarseScan(videoBlob: Blob): Promise<{
+  async function runCoarseScan(
+    videoBlob: Blob,
+    handedness: Handedness = 'right',
+  ): Promise<{
     windows: DetectedSwingWindow[]
     durationMs: number
   }> {
@@ -178,6 +181,7 @@ export function usePosePipeline() {
     try {
       if (durationSec <= 10) {
         const durationMs = Math.round(durationSec * 1000)
+        console.info(`[SwingKami Coarse] short clip (${durationSec.toFixed(2)}s <= 10s) -> skip coarse scan, full window 0..${durationMs}ms`)
         progressPct.value = 35
         return {
           windows: [
@@ -221,8 +225,19 @@ export function usePosePipeline() {
         if (i % 3 === 0) await yieldToUi()
       }
 
-      const detected = detectSwingWindows(samples)
-      let windows = detected
+      const coarseResult = await detectSwingWindowsWithML(samples, handedness)
+      console.info(
+        `[SwingKami Coarse] duration=${durationSec.toFixed(2)}s samples=${samples.length} source=${coarseResult.source} windows=${coarseResult.windows.length}`,
+        coarseResult.windows.map((w) => ({
+          id: w.id,
+          start: `${(w.startMs / 1000).toFixed(2)}s`,
+          impact: `${(w.impactMs / 1000).toFixed(2)}s`,
+          end: `${(w.endMs / 1000).toFixed(2)}s`,
+          spanSec: Number(((w.endMs - w.startMs) / 1000).toFixed(2)),
+          score: w.peakWristSpeed,
+        })),
+      )
+      let windows = coarseResult.windows
 
       if (!windows.length && samples.length >= 5) {
         const midMs = Math.round((maxScanSec * 1000) / 2)
@@ -286,6 +301,14 @@ export function usePosePipeline() {
       const spanSec = Math.max(0.5, endSec - startSec)
       const targetFrames = Math.min(72, Math.max(20, Math.round(spanSec * 15)))
       const stepSec = spanSec / targetFrames
+      console.info('[SwingKami Fine] scanning window:', {
+        windowId: params.window.id,
+        startSec: Number(startSec.toFixed(2)),
+        impactSec: Number((params.window.impactMs / 1000).toFixed(2)),
+        endSec: Number(endSec.toFixed(2)),
+        spanSec: Number(spanSec.toFixed(2)),
+        targetFrames,
+      })
 
       const fineSamples: PoseSample[] = []
 
@@ -364,6 +387,9 @@ export function usePosePipeline() {
         console.info(
           `[SwingKami Phase] source=${mlResult.source}`,
           mlResult.confidence != null ? `confidence=${mlResult.confidence}` : '',
+          Object.fromEntries(
+            SWING_PHASES.map((p, idx) => [`P${idx + 1}`, `${(phases[p].timestampMs / 1000).toFixed(2)}s`]),
+          ),
         )
       }
 
