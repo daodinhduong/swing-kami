@@ -70,12 +70,37 @@ export interface ProSimilarityResult {
   weakestPhase: SwingPhase | null
 }
 
+export type MajorFaultId =
+  | 'early_extension'
+  | 'early_head_lift'
+  | 'head_sway'
+  | 'arms_first_sequence'
+  | 'over_the_top'
+  | 'weak_core_phase'
+  | 'finish_loss_balance'
+
+export interface MajorFault {
+  id: MajorFaultId
+  penalty: number
+  phase?: SwingPhase
+}
+
+export type SkillPillarId = 'posture' | 'power' | 'control' | 'rhythm'
+
+export interface SkillPillarScore {
+  id: SkillPillarId
+  score: number // 0 - 100
+}
+
 export interface ScoringResult {
   scoringVersion: string
   totalScore: number // 0 - 100
   biomechanicalScore?: number // 0 - 100 before blending Pro similarity
   gradeTier: GradeTier
   categories: CategoryScore[]
+  pillars?: SkillPillarScore[]
+  majorFaults?: MajorFault[]
+  totalDeduction?: number
   occlusionFlags: OcclusionFlag[]
   appliedAdjustments: string[]
   proSimilarity?: ProSimilarityResult

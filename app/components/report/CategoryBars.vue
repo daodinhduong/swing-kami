@@ -14,12 +14,21 @@ defineProps<{
         <div class="flex justify-between text-xs">
           <span class="text-slate-300">{{ $t(`category.${cat.id}`) }}</span>
           <span class="font-semibold text-white">
-            {{ cat.score.toFixed(1) }} / {{ cat.effectiveMaxPoints.toFixed(0) }} ({{ cat.percentage }}%)
+            {{ cat.score.toFixed(1) }} / {{ cat.effectiveMaxPoints.toFixed(1) }} ({{ cat.percentage }}%)
           </span>
         </div>
         <div class="h-2 rounded-full bg-slate-800 overflow-hidden">
           <div
-            class="h-full rounded-full bg-emerald-500 transition-all"
+            class="h-full rounded-full transition-all"
+            :class="
+              cat.percentage >= 85
+                ? 'bg-emerald-500'
+                : cat.percentage >= 70
+                  ? 'bg-sky-400'
+                  : cat.percentage >= 50
+                    ? 'bg-amber-400'
+                    : 'bg-rose-500'
+            "
             :style="{ width: `${Math.min(100, cat.percentage)}%` }"
           />
         </div>

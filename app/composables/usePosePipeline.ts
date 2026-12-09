@@ -1,5 +1,6 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision'
 import { detectCameraView } from '../../shared/engine/camera-detector'
+import { evaluateProSimilarity } from '../../shared/engine/pro-similarity'
 import { evaluateSwingScore } from '../../shared/engine/scoring-engine'
 import { extractMetricsFromPhases } from '../../shared/engine/angle-calculator'
 import { detectEightPhases } from '../../shared/engine/phase-detector'
@@ -438,7 +439,8 @@ export function usePosePipeline() {
         resolvedView,
         fineSamples,
       )
-      const scoring = evaluateSwingScore(metrics, params.profile, resolvedContext)
+      const proSimilarity = evaluateProSimilarity(frames, params.profile.handedness, resolvedView)
+      const scoring = evaluateSwingScore(metrics, params.profile, resolvedContext, proSimilarity)
 
       // Save to PostgreSQL + MinIO/R2 + generate Gemini bilingual VI/JA advice
       stage.value = 'saving_and_coaching'

@@ -133,34 +133,105 @@ describe('GolfDB Pro Similarity & Blended Scoring', () => {
     expect(sim!.phaseScores.p6_impact!).toBeLessThan(80)
   })
 
-  it('blends 50/50 when proSimilarity is provided and keeps exact original behavior when omitted', () => {
+  it('accepts named Record<string, Landmark2D> payloads from the client API identically to 33-element arrays', () => {
+    const ref = buildReferenceFromFrames(0)
+    const lmArr = makeNeutralLandmarks(0)
+    const namedMap: Record<string, Landmark2D> = {
+      left_shoulder: lmArr[11]!,
+      right_shoulder: lmArr[12]!,
+      left_elbow: lmArr[13]!,
+      right_elbow: lmArr[14]!,
+      left_wrist: lmArr[15]!,
+      right_wrist: lmArr[16]!,
+      left_hip: lmArr[23]!,
+      right_hip: lmArr[24]!,
+      left_knee: lmArr[25]!,
+      right_knee: lmArr[26]!,
+    }
+    const frames = SWING_PHASES.map((phase, idx) => ({
+      phase,
+      timestampMs: idx * 150,
+      landmarks2d: namedMap,
+    }))
+
+    const sim = evaluateProSimilarity(frames, 'right', 'face_on', ref)
+    expect(sim).not.toBeNull()
+    expect(sim!.overallSimilarity).toBeGreaterThanOrEqual(98)
+  })
+
+  it('blends dynamically by skillLevel (60/40 beginner, 50/50 intermediate, 45/55 advanced), applies major fault deductions, and outputs 4 skill pillars', () => {
     const base = evaluateSwingScore(sampleMetrics, sampleProfile, {
       clubType: 'iron_7',
       cameraView: 'dtl',
     })
     expect(base.biomechanicalScore).toBeUndefined()
     expect(base.proSimilarity).toBeUndefined()
-    expect(base.appliedAdjustments).not.toContain('pro_reference_golfdb')
+    expect(base.pillars).toHaveLength(4)
 
-    const proSim = {
+    // Clean proSim (no core phase < 55 -> 0 deduction)
+    const cleanProSim = {
       source: 'golfdb_1400' as const,
       sampleCount: 1400,
       overallSimilarity: 60,
-      phaseScores: { p1_address: 60 },
+      phaseScores: { p1_address: 60, p8_finish: 60 },
       strongestPhase: 'p1_address' as const,
-      weakestPhase: 'p1_address' as const,
+      weakestPhase: 'p8_finish' as const,
     }
 
-    const blended = evaluateSwingScore(
+    const blendedIntermediate = evaluateSwingScore(
       sampleMetrics,
-      sampleProfile,
+      { ...sampleProfile, skillLevel: 'intermediate' },
       { clubType: 'iron_7', cameraView: 'dtl' },
-      proSim,
+      cleanProSim,
     )
+    expect(blendedIntermediate.biomechanicalScore).toBe(base.totalScore)
+    expect(blendedIntermediate.totalDeduction).toBe(0)
+    expect(blendedIntermediate.totalScore).toBe(Math.round(base.totalScore * 0.5 + 60 * 0.5))
+    expect(blendedIntermediate.appliedAdjustments).toContain('pro_reference_golfdb:50_50')
 
-    expect(blended.biomechanicalScore).toBe(base.totalScore)
-    expect(blended.totalScore).toBe(Math.round(base.totalScore * 0.5 + 60 * 0.5))
-    expect(blended.proSimilarity?.overallSimilarity).toBe(60)
-    expect(blended.appliedAdjustments).toContain('pro_reference_golfdb')
+    const blendedBeginner = evaluateSwingScore(
+      sampleMetrics,
+      { ...sampleProfile, skillLevel: 'beginner' },
+      { clubType: 'iron_7', cameraView: 'dtl' },
+      cleanProSim,
+    )
+    expect(blendedBeginner.totalScore).toBe(Math.round(base.totalScore * 0.6 + 60 * 0.4))
+    expect(blendedBeginner.appliedAdjustments).toContain('pro_reference_golfdb:60_40')
+
+    const blendedAdvanced = evaluateSwingScore(
+      sampleMetrics,
+      { ...sampleProfile, skillLevel: 'advanced' },
+      { clubType: 'iron_7', cameraView: 'dtl' },
+      cleanProSim,
+    )
+    expect(blendedAdvanced.totalScore).toBe(Math.round(base.totalScore * 0.45 + 60 * 0.55))
+    expect(blendedAdvanced.appliedAdjustments).toContain('pro_reference_golfdb:45_55')
+
+    // Major Faults: weak P8 (49% < 55%) + arms_first_sequence + over_the_top must deduct points,
+    // cap Category 5 at <= 69%, and prevent 'excellent' grade tier.
+    const flawedMetrics: ExtractedSwingMetrics = {
+      ...sampleMetrics,
+      kinematicSequenceOrder: 'arms_first',
+      overTheTopShiftPct: 22,
+    }
+    const weakProSim = {
+      ...cleanProSim,
+      overallSimilarity: 80,
+      phaseScores: { p1_address: 85, p8_finish: 49 },
+    }
+    const flawed = evaluateSwingScore(
+      flawedMetrics,
+      { ...sampleProfile, skillLevel: 'beginner' },
+      { clubType: 'iron_7', cameraView: 'dtl' },
+      weakProSim,
+    )
+    expect(flawed.majorFaults?.map((f) => f.id)).toEqual(
+      expect.arrayContaining(['arms_first_sequence', 'over_the_top', 'weak_core_phase']),
+    )
+    expect(flawed.totalDeduction).toBe(17)
+    expect(flawed.totalScore).toBeLessThanOrEqual(84)
+    expect(flawed.gradeTier).not.toBe('excellent')
+    const finishCat = flawed.categories.find((c) => c.id === 'balance_finish')!
+    expect(finishCat.percentage).toBeLessThanOrEqual(69)
   })
 })

@@ -92,6 +92,10 @@ export interface ExtractedSwingMetrics {
   finishWeightOnLeadPct: number | null
   finishBalanceStableSec: number | null
 
+  // Dynamic motion quality (P3->P6 Kinematic Sequence & Swing Plane)
+  kinematicSequenceOrder?: 'pelvis_first' | 'simultaneous' | 'arms_first' | null
+  overTheTopShiftPct?: number | null
+
   // Timing metadata
   backswingDurationMs: number | null
   downswingDurationMs: number | null

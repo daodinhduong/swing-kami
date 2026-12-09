@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { extractMetricsFromPhases } from '../../shared/engine/angle-calculator'
 import { evaluateSwingScore } from '../../shared/engine/scoring-engine'
 import { generateRuleBasedAdvice } from '../../shared/engine/rule-advice'
 import { detectEightPhases, detectSwingWindows } from '../../shared/engine/phase-detector'
@@ -469,5 +470,52 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
     expect(windows[1]!.impactMs).toBeGreaterThanOrEqual(6000)
     expect(windows[1]!.impactMs).toBeLessThanOrEqual(6400)
     expect(windows[0]!.endMs).toBeLessThanOrEqual(windows[1]!.startMs + 1)
+  })
+
+  it('rejects low-visibility joints (< 0.5) and smooths single-frame jitter via 3-frame median in angle-calculator', () => {
+    const makePose = (timestampMs: number, elbowX: number, kneeVis = 1): PoseSample => {
+      const lm: Landmark2D[] = Array.from({ length: 29 }, () => ({ x: 0.5, y: 0.5, visibility: 1 }))
+      lm[0] = { x: 0.5, y: 0.22, visibility: 1 }
+      lm[7] = { x: 0.48, y: 0.2, visibility: 1 }
+      lm[8] = { x: 0.52, y: 0.2, visibility: 1 }
+      lm[11] = { x: 0.45, y: 0.35, visibility: 1 }
+      lm[12] = { x: 0.55, y: 0.35, visibility: 1 }
+      lm[13] = { x: elbowX, y: 0.48, visibility: 1 }
+      lm[15] = { x: 0.45, y: 0.62, visibility: 1 }
+      lm[16] = { x: 0.55, y: 0.62, visibility: 1 }
+      lm[23] = { x: 0.46, y: 0.58, visibility: 1 }
+      lm[24] = { x: 0.54, y: 0.58, visibility: 1 }
+      lm[25] = { x: 0.46, y: 0.74, visibility: kneeVis }
+      lm[26] = { x: 0.54, y: 0.74, visibility: 1 }
+      lm[27] = { x: 0.46, y: 0.9, visibility: 1 }
+      lm[28] = { x: 0.54, y: 0.9, visibility: 1 }
+      return { timestampMs, landmarks2d: lm }
+    }
+
+    // P1 knee has low visibility (0.2) -> kneeFlexAddressDeg must be null
+    const p1 = makePose(200, 0.45, 0.2)
+    // P4 neighborhood: prev & next have straight lead arm (elbowX=0.45 -> 180 deg),
+    // while P4 frame itself has a 1-frame MediaPipe jitter spike (elbowX=0.30 -> bent!)
+    const p4Prev = makePose(940, 0.45, 1)
+    const p4Jitter = makePose(1000, 0.30, 1)
+    const p4Next = makePose(1060, 0.45, 1)
+
+    const phases: Record<(typeof SWING_PHASES)[number], PoseSample> = {
+      p1_address: p1,
+      p2_takeaway: makePose(400, 0.45),
+      p3_backswing: makePose(700, 0.45),
+      p4_top: p4Jitter,
+      p5_downswing: makePose(1150, 0.45),
+      p6_impact: makePose(1300, 0.45),
+      p7_follow_through: makePose(1550, 0.45),
+      p8_finish: makePose(1900, 0.45),
+    }
+
+    const fineSamples = [p1, phases.p2_takeaway, phases.p3_backswing, p4Prev, p4Jitter, p4Next, phases.p5_downswing, phases.p6_impact, phases.p7_follow_through, phases.p8_finish]
+    const metrics = extractMetricsFromPhases(phases, 'right', 2500, [], 'face_on', fineSamples)
+
+    expect(metrics.kneeFlexAddressDeg).toBeNull()
+    // 3-frame median around P4 must cancel the single-frame spike and stay ~180 deg
+    expect(metrics.leadArmElbowDeg).toBeGreaterThan(175)
   })
 })

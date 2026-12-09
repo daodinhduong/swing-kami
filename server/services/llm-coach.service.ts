@@ -27,6 +27,36 @@ export async function generateBilingualCoachAdvice(
   const apiKey = (config.geminiApiKey || process.env.GEMINI_API_KEY || '').trim()
 
   const club = CLUB_MAP[context.clubType]
+  const availableCriteria = scoring.categories.flatMap((cat) =>
+    cat.criteria
+      .filter((c) => c.status !== 'unavailable' && c.measuredValue !== null)
+      .map((c) => {
+        const val = c.measuredValue!
+        const direction =
+          val < c.targetRange.min
+            ? 'too_low'
+            : val > c.targetRange.max
+              ? 'too_high'
+              : 'in_range'
+        const scorePct =
+          c.effectiveMaxPoints > 0 ? Math.round((c.score / c.effectiveMaxPoints) * 100) : 0
+        return {
+          id: c.id,
+          phases: c.phases,
+          direction,
+          status: c.status,
+          scorePct,
+          measured: val,
+          target: `${c.targetRange.min}-${c.targetRange.max}${c.targetRange.unit}`,
+        }
+      }),
+  )
+
+  const detectedFlaws = [...availableCriteria]
+    .sort((a, b) => a.scorePct - b.scorePct)
+    .filter((c) => c.status === 'needs_adjustment' || c.scorePct < 92)
+    .slice(0, 4)
+
   const payloadSummary = {
     player: {
       gender: profile.gender,
@@ -43,19 +73,26 @@ export async function generateBilingualCoachAdvice(
       goalOrIssue: context.goalOrIssue ?? null,
     },
     totalScore: scoring.totalScore,
+    biomechanicalScore: scoring.biomechanicalScore ?? scoring.totalScore,
     gradeTier: scoring.gradeTier,
     appliedAdjustments: scoring.appliedAdjustments,
-    criteria: scoring.categories.flatMap((cat) =>
-      cat.criteria
-        .filter((c) => c.status !== 'unavailable')
-        .map((c) => ({
-          id: c.id,
-          measured: c.measuredValue,
-          target: `${c.targetRange.min}-${c.targetRange.max}${c.targetRange.unit}`,
-          status: c.status,
-          score: `${c.score}/${c.effectiveMaxPoints}`,
-        })),
-    ),
+    majorFaults: scoring.majorFaults ?? [],
+    totalDeduction: scoring.totalDeduction ?? 0,
+    pillars: scoring.pillars ?? [],
+    detectedFlaws,
+    criteria: availableCriteria,
+    ...(scoring.proSimilarity
+      ? {
+          proComparison: {
+            overallSimilarity: scoring.proSimilarity.overallSimilarity,
+            weakestPhase: scoring.proSimilarity.weakestPhase,
+            strongestPhase: scoring.proSimilarity.strongestPhase,
+            phaseScores: scoring.proSimilarity.phaseScores,
+          },
+        }
+      : {}),
+    kinematicSequenceOrder: metrics.kinematicSequenceOrder ?? null,
+    overTheTopShiftPct: metrics.overTheTopShiftPct ?? null,
     tempoRatio: metrics.tempoRatio,
   }
 
@@ -69,10 +106,13 @@ export async function generateBilingualCoachAdvice(
   }
 
   const systemPrompt = [
-    'You are SwingKami, a supportive golf biomechanics coach for beginners in Vietnam and Japan.',
-    'You ONLY comment on body-joint biomechanics (never guess clubface angle, clubhead speed, or ball distance).',
-    'Respect any reported injuries (lower_back, neck_shoulder, knee): NEVER advise forced rotation that risks injury.',
-    'Return strict JSON with keys "vi" and "ja", each containing: { "summary": string (1 sentence), "strengths": string[] (2-3 items), "priorityFixes": string[] (2-3 items), "drills": string[] (1-2 simple actionable tips) }.',
+    'You are SwingKami, a sharp, practical, and friendly personal golf coach speaking to everyday golfers in Vietnam and Japan.',
+    'HIGHEST PRIORITY: Find and clearly explain the real flaws/weaknesses in the swing (ALWAYS address "majorFaults" first, then "detectedFlaws" and "proComparison.weakestPhase") so the player immediately knows what to fix next. Do NOT flatter blindly; even on a good swing, point out 2 concrete habits that can be sharper.',
+    'HUMAN LANGUAGE RULE (CRITICAL): NEVER quote raw numbers, degree values, percentages, ratios, or internal IDs in your response (do NOT write things like "24°", "28-38°", "85%", "3.0:1", "X-Factor", "1.1_spine_angle", or "p4_top"). Instead, translate every measurement and direction ("too_low" / "too_high") into plain, everyday body-feel and visual language that any amateur instantly understands.',
+    'Examples of GOOD natural Vietnamese: "Khi đứng vào bóng lưng bạn hơi thẳng quá, hãy cúi nhẹ từ phần hông để hai tay buông thoải mái hơn", "Đầu bị nhổm lên hơi sớm ngay trước lúc chạm bóng nên dễ đánh hụt tâm", "Nhịp đưa gậy lên hơi vội so với lúc đánh xuống", "Cánh tay trước hơi bị gập lại ở đỉnh cú đánh".',
+    'Examples of GOOD natural Japanese: "アドレスで少し上体が起き気味なので、股関節から軽く前傾して腕を自然に垂らしましょう", "インパクト直前に頭が少し早く上がりやすいので、打った後も一呼吸ボールの跡を見続けましょう".',
+    'Scope & safety: ONLY comment on body posture, rotation, head/neck stability, arms, tempo, and balance (never guess clubface angle, clubhead speed, or carry distance). Strictly respect any reported injuries (lower_back, neck_shoulder, knee): NEVER advise forced rotation that risks pain.',
+    'Return strict JSON with keys "vi" and "ja", each containing: { "summary": string (1-2 clear, honest sentences in everyday language), "strengths": string[] (1-2 real strong points, no numbers), "priorityFixes": string[] (2-3 concrete flaws explained in plain body-feel language, worst first), "drills": string[] (2 simple, easy-to-feel drills they can try on the very next ball) }.',
   ].join(' ')
 
   const model = (process.env.GEMINI_MODEL || 'gemini-flash-latest').trim()

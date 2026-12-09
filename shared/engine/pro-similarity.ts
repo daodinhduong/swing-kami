@@ -1,9 +1,57 @@
 import golfdbProReference from '../constants/golfdb-pro-reference.json'
 import { SWING_PHASES } from '../types/pose'
-import type { PhaseFrameData, PoseSample, SwingPhase } from '../types/pose'
+import type { Landmark2D, PhaseFrameData, PoseSample, SwingPhase } from '../types/pose'
 import type { CameraView, Handedness } from '../types/profile'
 import type { ProSimilarityResult } from '../types/scoring'
 import { extractPhaseFeatureMatrix, PHASE_ML_FEATURE_DIM } from './phase-ml-features'
+
+const NAMED_TO_MEDIAPIPE_INDEX: Record<string, number> = {
+  nose: 0,
+  left_ear: 7,
+  right_ear: 8,
+  left_shoulder: 11,
+  right_shoulder: 12,
+  left_elbow: 13,
+  right_elbow: 14,
+  left_wrist: 15,
+  right_wrist: 16,
+  left_hip: 23,
+  right_hip: 24,
+  left_knee: 25,
+  right_knee: 26,
+  left_ankle: 27,
+  right_ankle: 28,
+}
+
+const REQUIRED_PRO_JOINT_INDICES = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26]
+
+/**
+ * Normalizes either a MediaPipe 33-element Landmark2D[] array or the compact
+ * named Record<string, Landmark2D> map sent by the client API into a 33-element array.
+ */
+function normalizeLandmarksToArray(
+  input: Landmark2D[] | Record<string, Landmark2D> | null | undefined,
+): Landmark2D[] | null {
+  if (!input) return null
+
+  if (Array.isArray(input)) {
+    return input.length >= 27 ? input : null
+  }
+
+  if (typeof input === 'object') {
+    const arr: Landmark2D[] = new Array(33)
+    for (const [name, idx] of Object.entries(NAMED_TO_MEDIAPIPE_INDEX)) {
+      const pt = input[name]
+      if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+        arr[idx] = pt
+      }
+    }
+    const validCount = REQUIRED_PRO_JOINT_INDICES.filter((idx) => arr[idx] != null).length
+    return validCount >= 8 ? arr : null
+  }
+
+  return null
+}
 
 export interface PhaseFeatureDistribution {
   mean: number[]
@@ -49,7 +97,11 @@ function selectViewBucket(
  * has been populated yet.
  */
 export function evaluateProSimilarity(
-  frames: Pick<PhaseFrameData, 'phase' | 'timestampMs' | 'landmarks2d'>[],
+  frames: Array<{
+    phase: SwingPhase
+    timestampMs: number
+    landmarks2d: Landmark2D[] | Record<string, Landmark2D>
+  }>,
   handedness: Handedness,
   cameraView: CameraView,
   referenceOverride?: GolfDbProReference,
@@ -66,13 +118,15 @@ export function evaluateProSimilarity(
 
   const orderedFrames: Array<{ phase: SwingPhase; sample: PoseSample }> = []
   for (const phase of SWING_PHASES) {
-    const match = frames.find((f) => f.phase === phase && f.landmarks2d.length >= 27)
-    if (match) {
+    const match = frames.find((f) => f.phase === phase)
+    if (!match) continue
+    const normalized = normalizeLandmarksToArray(match.landmarks2d)
+    if (normalized) {
       orderedFrames.push({
         phase,
         sample: {
           timestampMs: match.timestampMs,
-          landmarks2d: match.landmarks2d,
+          landmarks2d: normalized,
         },
       })
     }
@@ -113,7 +167,7 @@ export function evaluateProSimilarity(
 
     const rmsZ = Math.sqrt(sumSqZ / count)
     const similarity = Math.round(
-      100 * Math.exp(-0.5 * Math.pow(Math.max(0, rmsZ - 0.55) / 1.35, 2)),
+      100 * Math.exp(-0.5 * Math.pow(Math.max(0, rmsZ - 0.35) / 1.1, 2)),
     )
     const clamped = Math.min(100, Math.max(0, similarity))
     phaseScores[phase] = clamped

@@ -90,6 +90,41 @@
     "p7_follow_through": "P7 Follow Through",
     "p8_finish": "P8 Kết thúc (Finish)"
   },
+  "phaseShort": {
+    "p1_address": "Chuẩn bị",
+    "p2_takeaway": "Mở gậy",
+    "p3_backswing": "Đưa lên",
+    "p4_top": "Đỉnh đánh",
+    "p5_downswing": "Hạ gậy",
+    "p6_impact": "Chạm bóng",
+    "p7_follow_through": "Theo bóng",
+    "p8_finish": "Kết thúc"
+  },
+  "proForm": {
+    "title": "Độ chuẩn dáng qua 8 giai đoạn",
+    "subtitle": "So sánh tư thế từng nhịp vung gậy của bạn với khung dáng chuẩn",
+    "bestPhase": "Đẹp nhất",
+    "focusPhase": "Cần chỉnh nhất",
+    "needsFocus": "Cần sửa"
+  },
+  "pillars": {
+    "title": "4 trụ cột kỹ năng",
+    "posture": "Tư thế",
+    "power": "Phát lực",
+    "control": "Kiểm soát",
+    "rhythm": "Nhịp & Thăng bằng"
+  },
+  "majorFault": {
+    "title": "Lỗi cần ưu tiên sửa ngay",
+    "deductionBadge": "-{pts}đ",
+    "early_extension": "Đứng thẳng lưng sớm lúc chạm bóng",
+    "early_head_lift": "Ngẩng đầu sớm trước khi chạm bóng",
+    "head_sway": "Đầu lắc mạnh làm mất trục cú đánh",
+    "arms_first_sequence": "Đánh bằng tay trước khi xoay hông",
+    "over_the_top": "Đánh bổ từ ngoài vào trong khi hạ gậy",
+    "finish_loss_balance": "Mất thăng bằng sau khi kết thúc",
+    "weak_core_phase": "Lệch dáng rõ ở nhịp {phase}"
+  },
   "criterion": {
     "1_1_spine_angle": "Góc cúi lưng khi đứng vào bóng",
     "1_2_knee_flex": "Độ chùng đầu gối khi chuẩn bị",
@@ -113,6 +148,7 @@
     "angleTable": "Bảng chỉ số góc đo",
     "targetPrefix": "Chuẩn",
     "occluded": "Không đủ dữ liệu từ góc quay này",
+    "unavailableToggle": "{count} chỉ số không đo từ góc quay này",
     "pass": "Đạt",
     "needsAdjust": "Cần chỉnh",
     "aiAdviceTitle": "Nhận xét & Lời khuyên",
@@ -129,6 +165,7 @@
     "totalSwings": "Tổng cú chấm",
     "avgScore": "Điểm TB",
     "bestScore": "Cao nhất",
+    "consistency": "Độ ổn định",
     "trendTitle": "Xu hướng điểm gần đây",
     "allClubs": "Tất cả gậy",
     "allViews": "Tất cả góc",

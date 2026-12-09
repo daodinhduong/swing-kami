@@ -90,6 +90,41 @@
     "p7_follow_through": "P7 フォロースルー",
     "p8_finish": "P8 フィニッシュ"
   },
+  "phaseShort": {
+    "p1_address": "構え",
+    "p2_takeaway": "始動",
+    "p3_backswing": "上げ中盤",
+    "p4_top": "トップ",
+    "p5_downswing": "切り返し",
+    "p6_impact": "インパクト",
+    "p7_follow_through": "フォロー",
+    "p8_finish": "フィニッシュ"
+  },
+  "proForm": {
+    "title": "8フェーズのフォーム完成度",
+    "subtitle": "各フェーズの姿勢を標準フォームと比較した結果です",
+    "bestPhase": "最も安定",
+    "focusPhase": "最優先の改善",
+    "needsFocus": "要改善"
+  },
+  "pillars": {
+    "title": "4つのスキル指標",
+    "posture": "姿勢",
+    "power": "パワー",
+    "control": "コントロール",
+    "rhythm": "リズム・安定"
+  },
+  "majorFault": {
+    "title": "最優先で直したいエラー",
+    "deductionBadge": "-{pts}点",
+    "early_extension": "インパクトで上体が早く起き上がる",
+    "early_head_lift": "打つ前に頭が早く上がる（ヘッドアップ）",
+    "head_sway": "頭のブレが大きく軸が安定しない",
+    "arms_first_sequence": "腰より先に腕から振り下ろしている（手打ち）",
+    "over_the_top": "切り返しで手が前に出る（アウトサイドイン）",
+    "finish_loss_balance": "打ち終わり後にバランスを崩しやすい",
+    "weak_core_phase": "{phase}のフォーム崩れが目立つ"
+  },
   "criterion": {
     "1_1_spine_angle": "構え時の背中の前傾角度",
     "1_2_knee_flex": "構え時の膝の曲げ具合",
@@ -113,6 +148,7 @@
     "angleTable": "関節角度の計測結果",
     "targetPrefix": "目安",
     "occluded": "このアングルからは計測不可",
+    "unavailableToggle": "このアングルで計測対象外の項目（{count}件）",
     "pass": "良好",
     "needsAdjust": "要調整",
     "aiAdviceTitle": "分析コメント・アドバイス",
@@ -129,6 +165,7 @@
     "totalSwings": "分析回数",
     "avgScore": "平均スコア",
     "bestScore": "最高スコア",
+    "consistency": "安定性",
     "trendTitle": "直近スコア推移",
     "allClubs": "すべて",
     "allViews": "全アングル",

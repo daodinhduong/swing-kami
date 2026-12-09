@@ -1,17 +1,32 @@
 import { CAMERA_OBSERVABILITY } from '../constants/camera-visibility'
 import { CATEGORIES, CRITERIA, resolveGradeTier, SCORING_VERSION } from '../constants/rubric'
-import type { ExtractedSwingMetrics } from '../types/pose'
+import type { ExtractedSwingMetrics, SwingPhase } from '../types/pose'
 import type { PlayerProfileInput, SwingContext } from '../types/profile'
 import type {
+  CategoryId,
   CategoryScore,
   CriterionId,
   CriterionScore,
+  MajorFault,
   OcclusionFlag,
   ProSimilarityResult,
   ScoringResult,
+  SkillPillarScore,
   ThresholdRange,
 } from '../types/scoring'
 import { buildAdjustedThresholds } from './threshold-adjuster'
+
+/**
+ * Maps each of the 5 scoring categories to the swing phases that reflect its form
+ * in Pro-Reference similarity, so Category bars stay consistent with per-phase form scores.
+ */
+const CATEGORY_PHASES: Record<CategoryId, SwingPhase[]> = {
+  setup_posture: ['p1_address'],
+  head_neck: ['p2_takeaway', 'p3_backswing', 'p4_top', 'p6_impact'],
+  rotation_spine: ['p3_backswing', 'p4_top', 'p6_impact'],
+  arms_tempo_impact: ['p5_downswing', 'p6_impact', 'p7_follow_through'],
+  balance_finish: ['p8_finish'],
+}
 
 function extractValueForCriterion(
   id: CriterionId,
@@ -66,31 +81,31 @@ function computeScoreRatio(
 
   const deviation = value < range.min ? range.min - value : value - range.max
 
-  // Domain-specific tolerance spans where score decays to 0
+  // Domain-specific tolerance spans where score decays to 0 (strict enough to surface real flaws)
   const maxToleranceByCriterion: Record<CriterionId, number> = {
-    '1.1_spine_angle': 18,
-    '1.2_knee_flex': 20,
-    '1.3_head_neck_arms_setup': 18,
-    '2.1_neck_turn': 25,
-    '2.2_head_stability': 12,
-    '2.3_anti_early_head_lift': 12,
-    '3.1_shoulder_turn': 30,
-    '3.2_hip_xfactor': 22,
-    '3.3_maintain_spine_angle': 14,
-    '4.1_lead_arm_extension': 30,
-    '4.2_impact_posture': 25,
-    '4.3_tempo': 1.8,
-    '5.1_weight_shift_finish': 40,
-    '5.2_finish_balance': 0.3,
+    '1.1_spine_angle': 12,
+    '1.2_knee_flex': 14,
+    '1.3_head_neck_arms_setup': 12,
+    '2.1_neck_turn': 16,
+    '2.2_head_stability': 8,
+    '2.3_anti_early_head_lift': 8,
+    '3.1_shoulder_turn': 20,
+    '3.2_hip_xfactor': 15,
+    '3.3_maintain_spine_angle': 9,
+    '4.1_lead_arm_extension': 20,
+    '4.2_impact_posture': 16,
+    '4.3_tempo': 1.1,
+    '5.1_weight_shift_finish': 26,
+    '5.2_finish_balance': 0.45,
   }
 
   const maxTolerance = maxToleranceByCriterion[id]
-  // Soft-shoulder grace zone: small MediaPipe borderline noise (<= 2 units, except tempo/balance) keeps >= 92%
-  const graceSpan = id === '4.3_tempo' || id === '5.2_finish_balance' ? 0.15 : 2
+  // Minimal grace zone for tiny rounding noise only (<= 0.8 units, 0.08 for tempo/balance)
+  const graceSpan = id === '4.3_tempo' || id === '5.2_finish_balance' ? 0.08 : 0.8
   if (deviation <= graceSpan) {
-    return 0.92 + 0.08 * (1 - deviation / graceSpan)
+    return 0.95 + 0.05 * (1 - deviation / graceSpan)
   }
-  return Math.max(0, 0.92 * (1 - (deviation - graceSpan) / maxTolerance))
+  return Math.max(0, 0.95 * (1 - (deviation - graceSpan) / maxTolerance))
 }
 
 /**
@@ -157,7 +172,7 @@ export function evaluateSwingScore(
     const effectiveMaxPoints = Number((criterion.maxPoints * scaleFactor).toFixed(2))
     const ratio = computeScoreRatio(criterion.id, measuredValue, targetRange)
     const score = Number((effectiveMaxPoints * ratio).toFixed(2))
-    const status = ratio >= 0.8 ? 'pass' : 'needs_adjustment'
+    const status = ratio >= 0.85 ? 'pass' : 'needs_adjustment'
 
     return {
       id: criterion.id,
@@ -172,13 +187,48 @@ export function evaluateSwingScore(
     }
   })
 
-  // Pass 3: Aggregate into 5 categories
+  // Skill-adaptive blending: keeps Pro form influential across all levels so real posture flaws
+  // are never masked by a single passing biomechanical metric.
+  const proWeightBySkill: Record<PlayerProfileInput['skillLevel'], number> = {
+    beginner: 0.4,
+    intermediate: 0.5,
+    advanced: 0.55,
+  }
+  const proWeight = proWeightBySkill[profile.skillLevel] ?? 0.5
+  const bioWeight = Number((1 - proWeight).toFixed(2))
+
+  // Pass 3: Aggregate into 5 categories (blending phase-level Pro form + weak-phase cap so
+  // category bars never contradict a red/weak phase card above them)
   const categories: CategoryScore[] = CATEGORIES.map((cat) => {
     const items = scoredCriteria.filter((c) => c.categoryId === cat.id)
     const effectiveMaxPoints = Number(
       items.reduce((s, i) => s + i.effectiveMaxPoints, 0).toFixed(2),
     )
-    const score = Number(items.reduce((s, i) => s + i.score, 0).toFixed(2))
+    const bioCatScore = items.reduce((s, i) => s + i.score, 0)
+
+    let finalCatScore = bioCatScore
+    if (proSimilarity && effectiveMaxPoints > 0) {
+      const linkedPhases = CATEGORY_PHASES[cat.id]
+      const phaseVals = linkedPhases
+        .map((p) => proSimilarity.phaseScores[p])
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+
+      if (phaseVals.length > 0) {
+        const avgPhaseRatio = phaseVals.reduce((a, b) => a + b, 0) / phaseVals.length / 100
+        const proCatScore = effectiveMaxPoints * avgPhaseRatio
+        finalCatScore = bioCatScore * bioWeight + proCatScore * proWeight
+
+        // Weak-phase ceiling: if any linked phase is clearly weak (< 65%), cap the category
+        // at (minPhase + 20%) so a single passing angle cannot hide a broken posture.
+        const minPhasePct = Math.min(...phaseVals)
+        if (minPhasePct < 65) {
+          const capRatio = Math.min(1, (minPhasePct + 20) / 100)
+          finalCatScore = Math.min(finalCatScore, effectiveMaxPoints * capRatio)
+        }
+      }
+    }
+
+    const score = Number(finalCatScore.toFixed(2))
     const percentage =
       effectiveMaxPoints > 0 ? Math.round((score / effectiveMaxPoints) * 100) : 0
 
@@ -197,18 +247,128 @@ export function evaluateSwingScore(
     Math.max(0, Math.round(scoredCriteria.reduce((sum, c) => sum + c.score, 0))),
   )
 
-  const totalScore = proSimilarity
-    ? Math.min(
-        100,
-        Math.max(
-          0,
-          Math.round(biomechanicalScore * 0.5 + proSimilarity.overallSimilarity * 0.5),
-        ),
-      )
+  // Pass 4: Execution Deduction (Gymnastics / GolfFix style) — surface severe swing faults
+  // with explicit point deductions and prevent swings with Major Faults from reaching 'excellent'.
+  const majorFaults: MajorFault[] = []
+  const byId = new Map(scoredCriteria.map((c) => [c.id, c]))
+
+  const spineMaintain = byId.get('3.3_maintain_spine_angle')
+  if (
+    spineMaintain &&
+    spineMaintain.status !== 'unavailable' &&
+    spineMaintain.measuredValue !== null &&
+    spineMaintain.measuredValue > spineMaintain.targetRange.max + 5
+  ) {
+    majorFaults.push({ id: 'early_extension', penalty: 6, phase: 'p6_impact' })
+  }
+
+  const headLift = byId.get('2.3_anti_early_head_lift')
+  if (
+    headLift &&
+    headLift.status !== 'unavailable' &&
+    headLift.measuredValue !== null &&
+    headLift.measuredValue > headLift.targetRange.max + 5
+  ) {
+    majorFaults.push({ id: 'early_head_lift', penalty: 5, phase: 'p6_impact' })
+  }
+
+  const headStability = byId.get('2.2_head_stability')
+  if (
+    headStability &&
+    headStability.status !== 'unavailable' &&
+    headStability.measuredValue !== null &&
+    headStability.measuredValue > headStability.targetRange.max + 6
+  ) {
+    majorFaults.push({ id: 'head_sway', penalty: 5, phase: 'p6_impact' })
+  }
+
+  if (metrics.kinematicSequenceOrder === 'arms_first') {
+    majorFaults.push({ id: 'arms_first_sequence', penalty: 6, phase: 'p5_downswing' })
+  }
+
+  if (
+    context.cameraView === 'dtl' &&
+    metrics.overTheTopShiftPct != null &&
+    metrics.overTheTopShiftPct > 16
+  ) {
+    majorFaults.push({ id: 'over_the_top', penalty: 6, phase: 'p5_downswing' })
+  }
+
+  const finishBalance = byId.get('5.2_finish_balance')
+  if (
+    finishBalance &&
+    finishBalance.status !== 'unavailable' &&
+    finishBalance.measuredValue !== null &&
+    finishBalance.measuredValue < 0.2
+  ) {
+    majorFaults.push({ id: 'finish_loss_balance', penalty: 5, phase: 'p8_finish' })
+  }
+
+  if (proSimilarity) {
+    const corePhases: SwingPhase[] = ['p4_top', 'p6_impact', 'p8_finish']
+    let worstCorePhase: SwingPhase | null = null
+    let worstCoreScore = 55
+    for (const p of corePhases) {
+      const sc = proSimilarity.phaseScores[p]
+      if (typeof sc === 'number' && sc < worstCoreScore) {
+        worstCoreScore = sc
+        worstCorePhase = p
+      }
+    }
+    if (worstCorePhase) {
+      majorFaults.push({ id: 'weak_core_phase', penalty: 5, phase: worstCorePhase })
+    }
+  }
+
+  const totalDeduction = Math.min(
+    18,
+    majorFaults.reduce((sum, f) => sum + f.penalty, 0),
+  )
+
+  const rawTotalScore = proSimilarity
+    ? Math.round(biomechanicalScore * bioWeight + proSimilarity.overallSimilarity * proWeight)
     : biomechanicalScore
 
+  let totalScore = Math.min(100, Math.max(0, rawTotalScore - totalDeduction))
+  // Grade ceiling: a swing with a Major Fault cannot receive 'excellent' (85+)
+  if (majorFaults.length > 0 && totalScore >= 85) {
+    totalScore = 84
+  }
+
+  // Pass 5: Summarize into 4 intuitive Skill Pillars (Posture, Power, Control, Rhythm)
+  const catPct = (id: CategoryId) => categories.find((c) => c.id === id)?.percentage ?? 0
+  const hasArmsFirst = majorFaults.some((f) => f.id === 'arms_first_sequence')
+  const hasOverTheTop = majorFaults.some((f) => f.id === 'over_the_top')
+
+  const pillars: SkillPillarScore[] = [
+    {
+      id: 'posture',
+      score: Math.round(catPct('setup_posture') * 0.65 + catPct('rotation_spine') * 0.35),
+    },
+    {
+      id: 'power',
+      score: Math.max(0, Math.round(catPct('rotation_spine') - (hasArmsFirst ? 10 : 0))),
+    },
+    {
+      id: 'control',
+      score: Math.max(
+        0,
+        Math.round(
+          catPct('head_neck') * 0.5 + catPct('arms_tempo_impact') * 0.5 - (hasOverTheTop ? 10 : 0),
+        ),
+      ),
+    },
+    {
+      id: 'rhythm',
+      score: Math.round(catPct('balance_finish') * 0.65 + catPct('arms_tempo_impact') * 0.35),
+    },
+  ]
+
   const finalAdjustments = proSimilarity
-    ? [...appliedAdjustments, 'pro_reference_golfdb']
+    ? [
+        ...appliedAdjustments,
+        `pro_reference_golfdb:${Math.round(bioWeight * 100)}_${Math.round(proWeight * 100)}`,
+      ]
     : appliedAdjustments
 
   return {
@@ -217,6 +377,9 @@ export function evaluateSwingScore(
     ...(proSimilarity ? { biomechanicalScore, proSimilarity } : {}),
     gradeTier: resolveGradeTier(totalScore),
     categories,
+    pillars,
+    majorFaults,
+    totalDeduction,
     occlusionFlags,
     appliedAdjustments: finalAdjustments,
   }

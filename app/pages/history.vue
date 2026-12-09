@@ -71,18 +71,29 @@ const deltaBySessionId = computed(() => {
   return map
 })
 
-// Summary KPIs for the currently filtered sessions
+// Summary KPIs for the currently filtered sessions (including Consistency Index when >= 3 swings)
 const stats = computed(() => {
   const list = filteredSessions.value
   if (!list.length) {
-    return { count: 0, avg: 0, best: 0 }
+    return { count: 0, avg: 0, best: 0, consistency: null as number | null }
   }
   const sum = list.reduce((acc, s) => acc + s.totalScore, 0)
   const best = Math.max(...list.map((s) => s.totalScore))
+
+  let consistency: number | null = null
+  if (list.length >= 3) {
+    const window = list.slice(0, 10).map((s) => s.totalScore)
+    const mean = window.reduce((a, b) => a + b, 0) / window.length
+    const variance = window.reduce((acc, v) => acc + (v - mean) ** 2, 0) / window.length
+    const stdDev = Math.sqrt(variance)
+    consistency = Math.min(100, Math.max(0, Math.round(100 - stdDev * 4.5)))
+  }
+
   return {
     count: list.length,
     avg: Math.round(sum / list.length),
     best: Math.round(best),
+    consistency,
   }
 })
 
@@ -305,7 +316,7 @@ async function handleDelete(id: string) {
     <template v-else>
       <!-- Block 1: Progress Summary + Sparkline -->
       <section class="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3.5">
-        <div class="grid grid-cols-3 gap-2.5 text-center">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
           <div class="rounded-xl bg-slate-950/80 border border-slate-800/80 py-2.5 px-2">
             <div class="text-[11px] text-slate-400">{{ $t('history.totalSwings') }}</div>
             <div class="text-xl font-black font-mono text-white mt-0.5">{{ stats.count }}</div>
@@ -317,6 +328,25 @@ async function handleDelete(id: string) {
           <div class="rounded-xl bg-slate-950/80 border border-slate-800/80 py-2.5 px-2">
             <div class="text-[11px] text-slate-400">{{ $t('history.bestScore') }}</div>
             <div class="text-xl font-black font-mono text-emerald-400 mt-0.5">{{ stats.best }}</div>
+          </div>
+          <div class="rounded-xl bg-slate-950/80 border border-slate-800/80 py-2.5 px-2">
+            <div class="text-[11px] text-slate-400">{{ $t('history.consistency') }}</div>
+            <div
+              class="text-xl font-black font-mono mt-0.5"
+              :class="
+                stats.consistency == null
+                  ? 'text-slate-600'
+                  : stats.consistency >= 80
+                    ? 'text-emerald-400'
+                    : stats.consistency >= 65
+                      ? 'text-sky-400'
+                      : stats.consistency >= 50
+                        ? 'text-amber-400'
+                        : 'text-rose-400'
+              "
+            >
+              {{ stats.consistency != null ? `${stats.consistency}%` : '—' }}
+            </div>
           </div>
         </div>
 

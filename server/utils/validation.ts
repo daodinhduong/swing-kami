@@ -48,6 +48,8 @@ export const extractedMetricsSchema = z.object({
   tempoRatio: z.number().nullable(),
   finishWeightOnLeadPct: z.number().nullable(),
   finishBalanceStableSec: z.number().nullable(),
+  kinematicSequenceOrder: z.enum(['pelvis_first', 'simultaneous', 'arms_first']).nullable().optional(),
+  overTheTopShiftPct: z.number().nullable().optional(),
   backswingDurationMs: z.number().nullable(),
   downswingDurationMs: z.number().nullable(),
   videoDurationMs: z.number().nullable(),
