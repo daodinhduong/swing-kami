@@ -159,7 +159,7 @@ describe('GolfDB Pro Similarity & Blended Scoring', () => {
     expect(sim!.overallSimilarity).toBeGreaterThanOrEqual(98)
   })
 
-  it('blends dynamically by skillLevel (60/40 beginner, 50/50 intermediate, 45/55 advanced), applies major fault deductions, and outputs 4 skill pillars', () => {
+  it('blends objectively 50/50 with Pro similarity, applies major fault deductions, and outputs 4 skill pillars', () => {
     const base = evaluateSwingScore(sampleMetrics, sampleProfile, {
       clubType: 'iron_7',
       cameraView: 'dtl',
@@ -178,34 +178,16 @@ describe('GolfDB Pro Similarity & Blended Scoring', () => {
       weakestPhase: 'p8_finish' as const,
     }
 
-    const blendedIntermediate = evaluateSwingScore(
+    const blended = evaluateSwingScore(
       sampleMetrics,
-      { ...sampleProfile, skillLevel: 'intermediate' },
+      sampleProfile,
       { clubType: 'iron_7', cameraView: 'dtl' },
       cleanProSim,
     )
-    expect(blendedIntermediate.biomechanicalScore).toBe(base.totalScore)
-    expect(blendedIntermediate.totalDeduction).toBe(0)
-    expect(blendedIntermediate.totalScore).toBe(Math.round(base.totalScore * 0.5 + 60 * 0.5))
-    expect(blendedIntermediate.appliedAdjustments).toContain('pro_reference_golfdb:50_50')
-
-    const blendedBeginner = evaluateSwingScore(
-      sampleMetrics,
-      { ...sampleProfile, skillLevel: 'beginner' },
-      { clubType: 'iron_7', cameraView: 'dtl' },
-      cleanProSim,
-    )
-    expect(blendedBeginner.totalScore).toBe(Math.round(base.totalScore * 0.6 + 60 * 0.4))
-    expect(blendedBeginner.appliedAdjustments).toContain('pro_reference_golfdb:60_40')
-
-    const blendedAdvanced = evaluateSwingScore(
-      sampleMetrics,
-      { ...sampleProfile, skillLevel: 'advanced' },
-      { clubType: 'iron_7', cameraView: 'dtl' },
-      cleanProSim,
-    )
-    expect(blendedAdvanced.totalScore).toBe(Math.round(base.totalScore * 0.45 + 60 * 0.55))
-    expect(blendedAdvanced.appliedAdjustments).toContain('pro_reference_golfdb:45_55')
+    expect(blended.biomechanicalScore).toBe(base.totalScore)
+    expect(blended.totalDeduction).toBe(0)
+    expect(blended.totalScore).toBe(Math.round(base.totalScore * 0.5 + 60 * 0.5))
+    expect(blended.appliedAdjustments).toContain('pro_reference_golfdb:50_50')
 
     // Major Faults: weak P8 (49% < 55%) + arms_first_sequence + over_the_top must deduct points,
     // cap Category 5 at <= 69%, and prevent 'excellent' grade tier.
@@ -221,7 +203,7 @@ describe('GolfDB Pro Similarity & Blended Scoring', () => {
     }
     const flawed = evaluateSwingScore(
       flawedMetrics,
-      { ...sampleProfile, skillLevel: 'beginner' },
+      sampleProfile,
       { clubType: 'iron_7', cameraView: 'dtl' },
       weakProSim,
     )

@@ -2,7 +2,6 @@
 import type { PlayerProfileInput } from '../../shared/types/profile'
 
 const { profile, fetchProfile, saveProfile, loading } = usePlayerProfile()
-const savedNotice = ref(false)
 
 onMounted(async () => {
   if (!profile.value) await fetchProfile()
@@ -10,10 +9,7 @@ onMounted(async () => {
 
 async function onSubmit(payload: PlayerProfileInput) {
   await saveProfile(payload)
-  savedNotice.value = true
-  setTimeout(() => {
-    savedNotice.value = false
-  }, 2500)
+  await navigateTo('/analyze')
 }
 </script>
 
@@ -24,10 +20,6 @@ async function onSubmit(payload: PlayerProfileInput) {
       <NuxtLink to="/analyze" class="text-xs text-emerald-400 hover:underline">
         {{ $t('common.backToAnalyze') }}
       </NuxtLink>
-    </div>
-
-    <div v-if="savedNotice" class="rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-4 py-2.5 text-xs text-emerald-300">
-      {{ $t('profile.savedSuccess') }}
     </div>
 
     <div class="rounded-2xl bg-slate-900/70 border border-slate-800 p-5">

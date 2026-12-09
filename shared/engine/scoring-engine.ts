@@ -187,15 +187,10 @@ export function evaluateSwingScore(
     }
   })
 
-  // Skill-adaptive blending: keeps Pro form influential across all levels so real posture flaws
-  // are never masked by a single passing biomechanical metric.
-  const proWeightBySkill: Record<PlayerProfileInput['skillLevel'], number> = {
-    beginner: 0.4,
-    intermediate: 0.5,
-    advanced: 0.55,
-  }
-  const proWeight = proWeightBySkill[profile.skillLevel] ?? 0.5
-  const bioWeight = Number((1 - proWeight).toFixed(2))
+  // Unified objective 50/50 blend between biomechanical metrics and GolfDB Pro form
+  // (personalization is handled strictly by physical factors: club, age, BMI, injuries).
+  const proWeight = 0.5
+  const bioWeight = 0.5
 
   // Pass 3: Aggregate into 5 categories (blending phase-level Pro form + weak-phase cap so
   // category bars never contradict a red/weak phase card above them)

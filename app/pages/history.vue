@@ -482,10 +482,6 @@ async function handleDelete(id: string) {
                     {{ $t(`grade.${item.gradeTier}`) }}
                   </span>
                 </div>
-
-                <div v-if="item.goalOrIssue" class="text-[11px] text-slate-500 truncate">
-                  {{ $t(`goal.${item.goalOrIssue}`) }}
-                </div>
               </div>
 
               <!-- Right: Score + Delta + Delete -->

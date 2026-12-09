@@ -23,6 +23,21 @@ const form = reactive<PlayerProfileInput>({
   preferredLang: (props.initialValue?.preferredLang ?? locale.value) as 'vi' | 'ja',
 })
 
+watch(
+  () => props.initialValue,
+  (val) => {
+    if (!val) return
+    if (val.gender) form.gender = val.gender
+    if (val.age != null) form.age = val.age
+    if (val.heightCm != null) form.heightCm = val.heightCm
+    if (val.weightKg != null) form.weightKg = val.weightKg
+    if (val.handedness) form.handedness = val.handedness
+    if (val.injuries) form.injuries = [...val.injuries]
+    if (val.preferredLang) form.preferredLang = val.preferredLang
+  },
+  { deep: true },
+)
+
 const injuryOptions: InjuryType[] = ['lower_back', 'neck_shoulder', 'knee']
 
 function toggleInjury(injury: InjuryType) {
@@ -63,20 +78,11 @@ function handleSubmit() {
         <input v-model.number="form.weightKg" type="number" min="30" max="200" required class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
       </label>
 
-      <label class="block space-y-1">
+      <label class="block space-y-1 col-span-2">
         <span class="text-xs font-medium text-slate-300">{{ $t('profile.handedness') }}</span>
         <select v-model="form.handedness" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
           <option value="right">{{ $t('profile.rightHanded') }}</option>
           <option value="left">{{ $t('profile.leftHanded') }}</option>
-        </select>
-      </label>
-
-      <label class="block space-y-1">
-        <span class="text-xs font-medium text-slate-300">{{ $t('profile.skillLevel') }}</span>
-        <select v-model="form.skillLevel" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
-          <option value="beginner">{{ $t('profile.beginner') }}</option>
-          <option value="intermediate">{{ $t('profile.intermediate') }}</option>
-          <option value="advanced">{{ $t('profile.advanced') }}</option>
         </select>
       </label>
     </div>

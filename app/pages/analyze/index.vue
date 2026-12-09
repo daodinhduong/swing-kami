@@ -1,16 +1,6 @@
 <script setup lang="ts">
-import type { GoalOrIssue } from '../../../shared/types/profile'
-
-const { clubType, goalOrIssue, testModeNoLlm, setTestModeNoLlm, restoreTestModeFromStorage } = useSwingFlow()
+const { clubType, testModeNoLlm, setTestModeNoLlm, restoreTestModeFromStorage } = useSwingFlow()
 const { profile, fetchProfile } = usePlayerProfile()
-
-const goals: Array<{ id: GoalOrIssue | null; key: string }> = [
-  { id: null, key: 'goal.none' },
-  { id: 'fix_slice', key: 'goal.fix_slice' },
-  { id: 'fix_hook', key: 'goal.fix_hook' },
-  { id: 'increase_distance', key: 'goal.increase_distance' },
-  { id: 'keep_head_steady', key: 'goal.keep_head_steady' },
-]
 
 onMounted(async () => {
   restoreTestModeFromStorage()
@@ -32,20 +22,6 @@ onMounted(async () => {
         {{ $t('setup.selectClub') }}
       </h2>
       <SetupClubSelector v-model="clubType" />
-    </section>
-
-    <section class="space-y-2">
-      <label class="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-        {{ $t('setup.goalLabel') }}
-      </label>
-      <select
-        v-model="goalOrIssue"
-        class="w-full rounded-xl bg-slate-900 border border-slate-800 px-3 py-2.5 text-sm text-slate-200"
-      >
-        <option v-for="g in goals" :key="String(g.id)" :value="g.id">
-          {{ $t(g.key) }}
-        </option>
-      </select>
     </section>
 
     <section>
