@@ -165,10 +165,7 @@ export function usePosePipeline() {
    * Pass 1: Coarse Scan (~5 fps, 320px, lite model) for clips > 10s.
    * For short clips (<= 10s), skips coarse cropping so the full swing arc is preserved.
    */
-  async function runCoarseScan(
-    videoBlob: Blob,
-    handedness: Handedness = 'right',
-  ): Promise<{
+  async function runCoarseScan(videoBlob: Blob): Promise<{
     windows: DetectedSwingWindow[]
     durationMs: number
   }> {
@@ -226,7 +223,7 @@ export function usePosePipeline() {
         if (i % 3 === 0) await yieldToUi()
       }
 
-      const coarseResult = await detectSwingWindowsWithML(samples, handedness)
+      const coarseResult = await detectSwingWindowsWithML(samples)
       console.info(
         `[SwingKami Coarse] duration=${durationSec.toFixed(2)}s samples=${samples.length} source=${coarseResult.source} windows=${coarseResult.windows.length}`,
         coarseResult.windows.map((w) => ({
@@ -381,12 +378,14 @@ export function usePosePipeline() {
       const mlResult = await detectEightPhasesWithML(fineSamples, params.profile.handedness)
       let phaseSource: 'ml_onnx' | 'rule_kinematic' = 'rule_kinematic'
       let phaseConfidence: number | undefined
+      let resolvedHandedness: Handedness = params.profile.handedness
       if (mlResult) {
         phases = mlResult.phases
         phaseSource = mlResult.source
         phaseConfidence = mlResult.confidence
+        resolvedHandedness = mlResult.detectedHandedness
         console.info(
-          `[SwingKami Phase] source=${mlResult.source}`,
+          `[SwingKami Phase] source=${mlResult.source} handedness=${resolvedHandedness}`,
           mlResult.confidence != null ? `confidence=${mlResult.confidence}` : '',
           Object.fromEntries(
             SWING_PHASES.map((p, idx) => [`P${idx + 1}`, `${(phases[p].timestampMs / 1000).toFixed(2)}s`]),
@@ -433,13 +432,13 @@ export function usePosePipeline() {
       )
       const metrics = extractMetricsFromPhases(
         phases,
-        params.profile.handedness,
+        resolvedHandedness,
         params.durationMs,
         postFinishSamples,
         resolvedView,
         fineSamples,
       )
-      const proSimilarity = evaluateProSimilarity(frames, params.profile.handedness, resolvedView)
+      const proSimilarity = evaluateProSimilarity(frames, resolvedHandedness, resolvedView)
       const scoring = evaluateSwingScore(metrics, params.profile, resolvedContext, proSimilarity)
 
       // Save to PostgreSQL + MinIO/R2 + generate Gemini bilingual VI/JA advice
@@ -452,6 +451,7 @@ export function usePosePipeline() {
         body: {
           clubType: resolvedContext.clubType,
           cameraView: resolvedContext.cameraView,
+          handedness: resolvedHandedness,
           goalOrIssue: resolvedContext.goalOrIssue ?? null,
           metrics,
           frames,

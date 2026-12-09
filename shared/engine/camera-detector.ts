@@ -1,8 +1,10 @@
 import type { PoseSample } from '../types/pose'
-import type { CameraView } from '../types/profile'
+import type { CameraView, Handedness } from '../types/profile'
 
 const LEFT_SHOULDER = 11
 const RIGHT_SHOULDER = 12
+const LEFT_WRIST = 15
+const RIGHT_WRIST = 16
 const LEFT_HIP = 23
 const RIGHT_HIP = 24
 
@@ -78,5 +80,65 @@ export function detectCameraView(addressSample: PoseSample): CameraDetectionResu
     confidence: Number(confidence.toFixed(2)),
     isOblique,
     yawDeg: Number(yawDeg.toFixed(1)),
+  }
+}
+
+export interface HandednessDetectionResult {
+  handedness: Handedness
+  confidence: number
+}
+
+/**
+ * Geometric handedness detector from P1 (Address), P4 (Top), and P8 (Finish) landmarks:
+ * - Face-On: compares whether Top wrists sit on the right-shoulder side and Finish on the left-shoulder side.
+ * - DTL: compares whether hands at Address extend to the right (+X) or left (-X) of mid-hip.
+ */
+export function detectHandednessFromPhases(
+  p1: PoseSample,
+  p4: PoseSample,
+  p8: PoseSample,
+  cameraView: CameraView,
+): HandednessDetectionResult | null {
+  if (cameraView === 'face_on') {
+    const ls = p1.landmarks2d[LEFT_SHOULDER]
+    const rs = p1.landmarks2d[RIGHT_SHOULDER]
+    const wTopL = p4.landmarks2d[LEFT_WRIST]
+    const wTopR = p4.landmarks2d[RIGHT_WRIST]
+    const wFinL = p8.landmarks2d[LEFT_WRIST]
+    const wFinR = p8.landmarks2d[RIGHT_WRIST]
+    if (!ls || !rs || !wTopL || !wTopR || !wFinL || !wFinR) return null
+
+    const shoulderSpan = Math.abs(rs.x - ls.x)
+    if (shoulderSpan < 0.04) return null
+    const shoulderSign = Math.sign(rs.x - ls.x) // positive when right_shoulder is at larger X
+    const topX = (wTopL.x + wTopR.x) / 2
+    const finX = (wFinL.x + wFinR.x) / 2
+
+    // Right-handed Face-On: Top wrists are on right_shoulder side, Finish on left_shoulder side
+    const normalizedSwingDir = ((topX - finX) * shoulderSign) / shoulderSpan
+    if (Math.abs(normalizedSwingDir) < 0.35) return null
+
+    return {
+      handedness: normalizedSwingDir > 0 ? 'right' : 'left',
+      confidence: Number(Math.min(0.95, 0.55 + Math.abs(normalizedSwingDir) * 0.25).toFixed(2)),
+    }
+  }
+
+  // DTL: right-handed golfer filmed from behind faces right (hands in front at +X relative to hips);
+  // left-handed golfer filmed from behind faces left (hands at -X relative to hips).
+  const lh = p1.landmarks2d[LEFT_HIP]
+  const rh = p1.landmarks2d[RIGHT_HIP]
+  const lw = p1.landmarks2d[LEFT_WRIST]
+  const rw = p1.landmarks2d[RIGHT_WRIST]
+  if (!lh || !rh || !lw || !rw) return null
+
+  const midHipX = (lh.x + rh.x) / 2
+  const midWristX = (lw.x + rw.x) / 2
+  const reachX = midWristX - midHipX
+  if (Math.abs(reachX) < 0.03) return null
+
+  return {
+    handedness: reachX > 0 ? 'right' : 'left',
+    confidence: Number(Math.min(0.9, 0.55 + Math.abs(reachX) * 2.5).toFixed(2)),
   }
 }

@@ -53,16 +53,7 @@ function handleSubmit() {
 
 <template>
   <form class="space-y-5" @submit.prevent="handleSubmit">
-    <div class="grid grid-cols-2 gap-4">
-      <label class="block space-y-1">
-        <span class="text-xs font-medium text-slate-300">{{ $t('profile.gender') }}</span>
-        <select v-model="form.gender" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
-          <option value="male">{{ $t('profile.genderMale') }}</option>
-          <option value="female">{{ $t('profile.genderFemale') }}</option>
-          <option value="other">{{ $t('profile.genderOther') }}</option>
-        </select>
-      </label>
-
+    <div class="grid grid-cols-3 gap-3">
       <label class="block space-y-1">
         <span class="text-xs font-medium text-slate-300">{{ $t('profile.age') }}</span>
         <input v-model.number="form.age" type="number" min="8" max="100" required class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
@@ -76,14 +67,6 @@ function handleSubmit() {
       <label class="block space-y-1">
         <span class="text-xs font-medium text-slate-300">{{ $t('profile.weightKg') }}</span>
         <input v-model.number="form.weightKg" type="number" min="30" max="200" required class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
-      </label>
-
-      <label class="block space-y-1 col-span-2">
-        <span class="text-xs font-medium text-slate-300">{{ $t('profile.handedness') }}</span>
-        <select v-model="form.handedness" class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-sm">
-          <option value="right">{{ $t('profile.rightHanded') }}</option>
-          <option value="left">{{ $t('profile.leftHanded') }}</option>
-        </select>
       </label>
     </div>
 

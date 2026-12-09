@@ -17,13 +17,6 @@ defineProps<{
     </div>
 
     <div class="space-y-2">
-      <h3 class="text-xs font-semibold text-emerald-400">{{ $t('report.strengths') }}</h3>
-      <ul class="list-disc list-inside space-y-1 text-sm text-slate-200">
-        <li v-for="(s, i) in advice.strengths" :key="i">{{ s }}</li>
-      </ul>
-    </div>
-
-    <div class="space-y-2">
       <h3 class="text-xs font-semibold text-amber-400">{{ $t('report.priorityFixes') }}</h3>
       <ul class="list-disc list-inside space-y-1 text-sm text-slate-200">
         <li v-for="(f, i) in advice.priorityFixes" :key="i">{{ f }}</li>
@@ -34,6 +27,13 @@ defineProps<{
       <h3 class="text-xs font-semibold text-sky-400">{{ $t('report.drills') }}</h3>
       <ul class="list-disc list-inside space-y-1 text-sm text-slate-200">
         <li v-for="(d, i) in advice.drills" :key="i">{{ d }}</li>
+      </ul>
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="text-xs font-semibold text-emerald-400">{{ $t('report.strengths') }}</h3>
+      <ul class="list-disc list-inside space-y-1 text-sm text-slate-200">
+        <li v-for="(s, i) in advice.strengths" :key="i">{{ s }}</li>
       </ul>
     </div>
   </section>

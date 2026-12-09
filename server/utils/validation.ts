@@ -81,6 +81,7 @@ export const phaseFrameInputSchema = z.object({
 export const createSessionSchema = z.object({
   clubType: clubTypeSchema,
   cameraView: cameraViewSchema,
+  handedness: z.enum(['right', 'left']).optional(),
   goalOrIssue: z
     .enum(['fix_slice', 'fix_hook', 'increase_distance', 'keep_head_steady', 'general_consistency'])
     .nullable()

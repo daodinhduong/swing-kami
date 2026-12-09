@@ -73,11 +73,7 @@ onMounted(async () => {
   }
 
   try {
-    const playerProfile = profile.value ?? (await fetchProfile())
-    const { windows, durationMs } = await runCoarseScan(
-      videoBlob.value,
-      playerProfile?.handedness ?? 'right',
-    )
+    const { windows, durationMs } = await runCoarseScan(videoBlob.value)
     videoDurationMs.value = durationMs
 
     if (!windows.length) {

@@ -3,12 +3,16 @@ import type { CategoryScore } from '../../../shared/types/scoring'
 
 defineProps<{
   categories: CategoryScore[]
+  bare?: boolean
 }>()
 </script>
 
 <template>
-  <section class="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-4">
-    <h2 class="text-sm font-semibold text-slate-200">{{ $t('report.categoryBreakdown') }}</h2>
+  <component
+    :is="bare ? 'div' : 'section'"
+    :class="bare ? 'space-y-3' : 'rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-4'"
+  >
+    <h2 v-if="!bare" class="text-sm font-semibold text-slate-200">{{ $t('report.categoryBreakdown') }}</h2>
     <div class="space-y-3">
       <div v-for="cat in categories" :key="cat.id" class="space-y-1">
         <div class="flex justify-between text-xs">
@@ -34,5 +38,5 @@ defineProps<{
         </div>
       </div>
     </div>
-  </section>
+  </component>
 </template>

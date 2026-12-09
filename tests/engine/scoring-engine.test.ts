@@ -3,7 +3,7 @@ import { extractMetricsFromPhases } from '../../shared/engine/angle-calculator'
 import { evaluateSwingScore } from '../../shared/engine/scoring-engine'
 import { generateRuleBasedAdvice } from '../../shared/engine/rule-advice'
 import { detectEightPhases, detectSwingWindows } from '../../shared/engine/phase-detector'
-import { detectCameraView } from '../../shared/engine/camera-detector'
+import { detectCameraView, detectHandednessFromPhases } from '../../shared/engine/camera-detector'
 import { SWING_PHASES } from '../../shared/types/pose'
 import type { ExtractedSwingMetrics, Landmark2D, PoseSample } from '../../shared/types/pose'
 import type { PlayerProfileInput } from '../../shared/types/profile'
@@ -192,6 +192,28 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
 
     const oblique = detectCameraView(buildAddress(0.45, 0.54, -0.09, 0.09))
     expect(oblique.isOblique).toBe(true)
+  })
+
+  it('auto-detects right vs left handedness from Face-On and DTL swing geometry', () => {
+    const makePose = (wristX: number): PoseSample => {
+      const lm: Landmark2D[] = Array.from({ length: 29 }, () => ({ x: 0.5, y: 0.5, visibility: 1 }))
+      lm[11] = { x: 0.42, y: 0.35, visibility: 1 } // left shoulder
+      lm[12] = { x: 0.58, y: 0.35, visibility: 1 } // right shoulder
+      lm[15] = { x: wristX, y: 0.5, visibility: 1 }
+      lm[16] = { x: wristX, y: 0.5, visibility: 1 }
+      lm[23] = { x: 0.46, y: 0.6, visibility: 1 }
+      lm[24] = { x: 0.54, y: 0.6, visibility: 1 }
+      return { timestampMs: 0, landmarks2d: lm }
+    }
+
+    // Face-On right-handed: Top wrists on right_shoulder side (+X), Finish on left_shoulder side (-X)
+    expect(detectHandednessFromPhases(makePose(0.5), makePose(0.65), makePose(0.35), 'face_on')?.handedness).toBe('right')
+    // Face-On left-handed: mirrored
+    expect(detectHandednessFromPhases(makePose(0.5), makePose(0.35), makePose(0.65), 'face_on')?.handedness).toBe('left')
+
+    // DTL right-handed: hands extend to +X of hips; left-handed: hands extend to -X of hips
+    expect(detectHandednessFromPhases(makePose(0.62), makePose(0.5), makePose(0.5), 'dtl')?.handedness).toBe('right')
+    expect(detectHandednessFromPhases(makePose(0.38), makePose(0.5), makePose(0.5), 'dtl')?.handedness).toBe('left')
   })
 
   it('scores a PGA/LPGA Pro Golfer DTL benchmark >= 88/100 (excellent)', () => {
