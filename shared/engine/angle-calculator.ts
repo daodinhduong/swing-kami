@@ -42,8 +42,12 @@ function midpoint3D(a: Landmark3D, b: Landmark3D): Landmark3D {
 function getMidWrist(sample: PoseSample): Landmark2D | null {
   const l = sample.landmarks2d[LEFT_WRIST]
   const r = sample.landmarks2d[RIGHT_WRIST]
-  if (!l || !r) return null
-  return midpoint(l, r)
+  const lOk = isVisible(l)
+  const rOk = isVisible(r)
+  if (lOk && rOk) return midpoint(l!, r!)
+  if (lOk) return l!
+  if (rOk) return r!
+  return null
 }
 
 function medianOf(values: Array<number | null>): number | null {
@@ -253,7 +257,9 @@ export function extractMetricsFromPhases(
 ): ExtractedSwingMetrics {
   const isRightHanded = handedness === 'right'
   const leadShoulderIdx = isRightHanded ? LEFT_SHOULDER : RIGHT_SHOULDER
+  const trailShoulderIdx = isRightHanded ? RIGHT_SHOULDER : LEFT_SHOULDER
   const leadElbowIdx = isRightHanded ? LEFT_ELBOW : RIGHT_ELBOW
+  const trailElbowIdx = isRightHanded ? RIGHT_ELBOW : LEFT_ELBOW
   const leadWristIdx = isRightHanded ? LEFT_WRIST : RIGHT_WRIST
   const leadHipIdx = isRightHanded ? LEFT_HIP : RIGHT_HIP
   const trailHipIdx = isRightHanded ? RIGHT_HIP : LEFT_HIP
@@ -320,25 +326,32 @@ export function extractMetricsFromPhases(
       ? Math.abs(headPitchImpactDeg - headPitchAddressDeg)
       : null
 
-  // Camera-shake-compensated head stability relative to ground anchor (midAnkle)
+  // Camera-shake-compensated head stability across P3 (Backswing), P4 (Top), and P6 (Impact)
+  // Taking the worst displacement across P3/P4/P6 catches backswing bobbing (L-P3-02) as well as impact sway.
   const anchorAddr = getGroundAnchor(addr)
-  const anchorImp = getGroundAnchor(imp)
 
   let headLateralSwayPct: number | null = null
   let headVerticalBobPct: number | null = null
 
-  if (torsoLen > 0 && isVisible(addr[NOSE]) && isVisible(imp[NOSE]) && anchorAddr && anchorImp) {
+  if (torsoLen > 0 && isVisible(addr[NOSE]) && anchorAddr) {
     const relAddrX = addr[NOSE]!.x - anchorAddr.x
     const relAddrY = addr[NOSE]!.y - anchorAddr.y
-    const relImpX = imp[NOSE]!.x - anchorImp.x
-    const relImpY = imp[NOSE]!.y - anchorImp.y
 
-    headVerticalBobPct = (Math.abs(relImpY - relAddrY) / torsoLen) * 100
-    // On DTL, screen X is forward/back (not lateral sway toward/away from target)
-    headLateralSwayPct =
-      cameraView === 'face_on'
-        ? (Math.abs(relImpX - relAddrX) / torsoLen) * 100
-        : null
+    for (const checkSample of [phases.p3_backswing, phases.p4_top, phases.p6_impact]) {
+      const lmCheck = checkSample.landmarks2d
+      const anchorCheck = getGroundAnchor(lmCheck)
+      if (!isVisible(lmCheck[NOSE]) || !anchorCheck) continue
+
+      const relX = lmCheck[NOSE]!.x - anchorCheck.x
+      const relY = lmCheck[NOSE]!.y - anchorCheck.y
+      const bob = (Math.abs(relY - relAddrY) / torsoLen) * 100
+      headVerticalBobPct = headVerticalBobPct === null ? bob : Math.max(headVerticalBobPct, bob)
+
+      if (cameraView === 'face_on') {
+        const sway = (Math.abs(relX - relAddrX) / torsoLen) * 100
+        headLateralSwayPct = headLateralSwayPct === null ? sway : Math.max(headLateralSwayPct, sway)
+      }
+    }
   }
 
   // Relative yaw rotation (P1 Address -> P4 Top, median over 3-frame Top neighborhood)
@@ -362,9 +375,17 @@ export function extractMetricsFromPhases(
       ? Math.max(0, shoulderTurnTopDeg - hipRotationTopDeg)
       : null
 
-  const leadArmElbowDeg = medianOf(
+  // Lead arm extension across P2 (Takeaway), P3 (Backswing), and P4 (Top):
+  // take the minimum (most bent) angle so early elbow collapse at P2/P3 (L-P2-01, L-P3-01) is caught too.
+  const leadArmTopDeg = medianOf(
     topWindow.map((s) => computeJointAngle(s, leadShoulderIdx, leadElbowIdx, leadWristIdx)),
   )
+  const leadArmP2Deg = computeJointAngle(phases.p2_takeaway, leadShoulderIdx, leadElbowIdx, leadWristIdx)
+  const leadArmP3Deg = computeJointAngle(phases.p3_backswing, leadShoulderIdx, leadElbowIdx, leadWristIdx)
+  const leadArmCandidates = [leadArmP2Deg, leadArmP3Deg, leadArmTopDeg].filter(
+    (v): v is number => v !== null && Number.isFinite(v),
+  )
+  const leadArmElbowDeg = leadArmCandidates.length > 0 ? Math.min(...leadArmCandidates) : null
 
   const leadArmStraightImpactDeg = computeJointAngle(
     phases.p6_impact,
@@ -411,7 +432,7 @@ export function extractMetricsFromPhases(
   const downswingDurationMs = Math.max(100, phases.p6_impact.timestampMs - phases.p4_top.timestampMs)
   const tempoRatio = Number((backswingDurationMs / downswingDurationMs).toFixed(2))
 
-  // Finish weight shift proxy (Face-On): pelvis X relative to lead vs trail ankle (3-frame median)
+  // Finish weight shift proxy (Face-On): signed pelvis X progress from trail ankle -> lead ankle
   const computeFinishWeightPct = (lm: Landmark2D[]): number | null => {
     if (
       !isVisible(lm[LEFT_HIP]) ||
@@ -422,10 +443,10 @@ export function extractMetricsFromPhases(
       return null
     }
     const midHipFin = midpoint(lm[LEFT_HIP]!, lm[RIGHT_HIP]!)
-    const stanceSpan = Math.abs(lm[leadAnkleIdx]!.x - lm[trailAnkleIdx]!.x)
-    if (stanceSpan <= 0.01) return null
-    const distFromTrail = Math.abs(midHipFin.x - lm[trailAnkleIdx]!.x)
-    return Math.min(100, Math.max(0, (distFromTrail / stanceSpan) * 100))
+    const signedSpan = lm[leadAnkleIdx]!.x - lm[trailAnkleIdx]!.x
+    if (Math.abs(signedSpan) <= 0.01) return null
+    const progress = (midHipFin.x - lm[trailAnkleIdx]!.x) / signedSpan
+    return Math.min(100, Math.max(0, progress * 100))
   }
 
   const finishWeightOnLeadPct = medianOf(finishWindow.map((s) => computeFinishWeightPct(s.landmarks2d)))
@@ -495,6 +516,171 @@ export function extractMetricsFromPhases(
     }
   }
 
+  // =========================================================================
+  // Extended per-phase fault metrics (11 feasible MediaPipe body-joint checks)
+  // =========================================================================
+  const midHipOf = (lm: Landmark2D[]): Landmark2D | null =>
+    isVisible(lm[LEFT_HIP]) && isVisible(lm[RIGHT_HIP]) ? midpoint(lm[LEFT_HIP]!, lm[RIGHT_HIP]!) : null
+  const midShoulderOf = (lm: Landmark2D[]): Landmark2D | null =>
+    isVisible(lm[LEFT_SHOULDER]) && isVisible(lm[RIGHT_SHOULDER])
+      ? midpoint(lm[LEFT_SHOULDER]!, lm[RIGHT_SHOULDER]!)
+      : null
+
+  // Face-On target direction (+1 or -1 along screen X pointing from trail side -> lead side)
+  let targetDir = 0
+  if (isVisible(addr[leadAnkleIdx]) && isVisible(addr[trailAnkleIdx])) {
+    targetDir = Math.sign(addr[leadAnkleIdx]!.x - addr[trailAnkleIdx]!.x)
+  } else if (isVisible(addr[leadShoulderIdx]) && isVisible(addr[trailShoulderIdx])) {
+    targetDir = Math.sign(addr[leadShoulderIdx]!.x - addr[trailShoulderIdx]!.x)
+  }
+
+  // 1. L-P1-08 (DTL): Arm reach angle at Address (vertical down = 0°, positive = reaching out toward ball)
+  let addressArmReachDeg: number | null = null
+  if (cameraView === 'dtl' && midShoulderAddr && midHipAddr) {
+    const wAddr = getMidWrist(phases.p1_address)
+    if (wAddr) {
+      const ballDir = Math.sign(wAddr.x - midHipAddr.x)
+      const dy = wAddr.y - midShoulderAddr.y
+      if (ballDir !== 0 && dy > 0.02) {
+        const dxTowardBall = (wAddr.x - midShoulderAddr.x) * ballDir
+        addressArmReachDeg = Number(((Math.atan2(dxTowardBall, dy) * 180) / Math.PI).toFixed(1))
+      }
+    }
+  }
+
+  // 2. L-P1-09 (Face-On): Stance width ratio (ankle span / shoulder width at P1)
+  let stanceWidthRatio: number | null = null
+  if (
+    cameraView === 'face_on' &&
+    isVisible(addr[LEFT_ANKLE]) &&
+    isVisible(addr[RIGHT_ANKLE]) &&
+    isVisible(addr[LEFT_SHOULDER]) &&
+    isVisible(addr[RIGHT_SHOULDER])
+  ) {
+    const shoulderSpan = Math.abs(addr[RIGHT_SHOULDER]!.x - addr[LEFT_SHOULDER]!.x)
+    const ankleSpan = Math.abs(addr[RIGHT_ANKLE]!.x - addr[LEFT_ANKLE]!.x)
+    if (shoulderSpan > 0.03) {
+      stanceWidthRatio = Number((ankleSpan / shoulderSpan).toFixed(2))
+    }
+  }
+
+  // 3. L-P3-03 (Face-On): Backswing hip lateral sway away from target (P1 -> P3/P4)
+  let backswingHipSwayPct: number | null = null
+  if (cameraView === 'face_on' && targetDir !== 0 && torsoLen > 0.03 && midHipAddr && anchorAddr) {
+    const relHipAddrX = midHipAddr.x - anchorAddr.x
+    for (const s of [phases.p3_backswing, phases.p4_top]) {
+      const mh = midHipOf(s.landmarks2d)
+      const anc = getGroundAnchor(s.landmarks2d)
+      if (!mh || !anc) continue
+      const relX = mh.x - anc.x
+      // Shift away from target (-targetDir)
+      const sway = (((relX - relHipAddrX) * -targetDir) / torsoLen) * 100
+      backswingHipSwayPct =
+        backswingHipSwayPct === null ? sway : Math.max(backswingHipSwayPct, sway)
+    }
+    if (backswingHipSwayPct !== null) {
+      backswingHipSwayPct = Number(backswingHipSwayPct.toFixed(1))
+    }
+  }
+
+  // 4. L-P3-05 (DTL): Trail knee straightening/locking during backswing (P3/P4)
+  let trailKneeTopDeg: number | null = null
+  if (cameraView === 'dtl') {
+    const kP3 = computeJointAngle(phases.p3_backswing, trailHipIdx, trailKneeIdx, trailAnkleIdx)
+    const kP4 = medianOf(
+      topWindow.map((s) => computeJointAngle(s, trailHipIdx, trailKneeIdx, trailAnkleIdx)),
+    )
+    const vals = [kP3, kP4].filter((v): v is number => v !== null && Number.isFinite(v))
+    if (vals.length > 0) {
+      trailKneeTopDeg = Number(Math.max(...vals).toFixed(1))
+    }
+  }
+
+  // 5. L-P4-08 (Face-On): Reverse pivot at Top (upper torso leaning toward target vs P1)
+  let reversePivotPct: number | null = null
+  if (cameraView === 'face_on' && targetDir !== 0 && torsoLen > 0.03 && midShoulderAddr && midHipAddr) {
+    const msTop = midShoulderOf(phases.p4_top.landmarks2d)
+    const mhTop = midHipOf(phases.p4_top.landmarks2d)
+    if (msTop && mhTop) {
+      const addrLean = (midShoulderAddr.x - midHipAddr.x) * targetDir
+      const topLean = (msTop.x - mhTop.x) * targetDir
+      reversePivotPct = Number((((topLean - addrLean) / torsoLen) * 100).toFixed(1))
+    }
+  }
+
+  // 6. L-P4-09 (DTL): Flying trail elbow at Top (trail elbow lifted above trail shoulder)
+  let flyingElbowPct: number | null = null
+  if (cameraView === 'dtl' && torsoLen > 0.03) {
+    const topLm = phases.p4_top.landmarks2d
+    if (isVisible(topLm[trailElbowIdx]) && isVisible(topLm[trailShoulderIdx])) {
+      // Y increases downward, so positive = trail elbow higher than trail shoulder
+      const lift = ((topLm[trailShoulderIdx]!.y - topLm[trailElbowIdx]!.y) / torsoLen) * 100
+      flyingElbowPct = Number(lift.toFixed(1))
+    }
+  }
+
+  // 7. L-P5-04 (Face-On): Downswing hip slide past lead ankle (P5/P6)
+  let downswingHipSlidePct: number | null = null
+  if (cameraView === 'face_on' && targetDir !== 0 && torsoLen > 0.03) {
+    for (const s of [phases.p5_downswing, phases.p6_impact]) {
+      const mh = midHipOf(s.landmarks2d)
+      const leadAnk = s.landmarks2d[leadAnkleIdx]
+      if (!mh || !isVisible(leadAnk)) continue
+      const slide = (((mh.x - leadAnk!.x) * targetDir) / torsoLen) * 100
+      downswingHipSlidePct =
+        downswingHipSlidePct === null ? slide : Math.max(downswingHipSlidePct, slide)
+    }
+    if (downswingHipSlidePct !== null) {
+      downswingHipSlidePct = Number(downswingHipSlidePct.toFixed(1))
+    }
+  }
+
+  // 8. L-P6-07 (Face-On): Signed weight progress on lead foot at Impact (low % = Hang Back)
+  let impactWeightOnLeadPct: number | null = null
+  if (
+    cameraView === 'face_on' &&
+    isVisible(imp[LEFT_HIP]) &&
+    isVisible(imp[RIGHT_HIP]) &&
+    isVisible(imp[leadAnkleIdx]) &&
+    isVisible(imp[trailAnkleIdx])
+  ) {
+    const mhImp = midpoint(imp[LEFT_HIP]!, imp[RIGHT_HIP]!)
+    const signedSpan = imp[leadAnkleIdx]!.x - imp[trailAnkleIdx]!.x
+    if (Math.abs(signedSpan) > 0.01) {
+      const progress = (mhImp.x - imp[trailAnkleIdx]!.x) / signedSpan
+      impactWeightOnLeadPct = Number(
+        Math.min(100, Math.max(0, progress * 100)).toFixed(1),
+      )
+    }
+  }
+
+  // 9. L-P7-01 (Face-On): Lead arm extension at Follow-Through (Chicken Wing when < 148°)
+  const followThroughLeadElbowDeg =
+    cameraView === 'face_on'
+      ? computeJointAngle(phases.p7_follow_through, leadShoulderIdx, leadElbowIdx, leadWristIdx)
+      : null
+
+  // 10. L-P8-04 (Face-On): Incomplete body turn at Finish (P1 -> P8 shoulder yaw)
+  const finishShoulderTurnDeg =
+    cameraView === 'face_on'
+      ? medianOf(
+          finishWindow.map((s) =>
+            computeRelativeYawDeg(phases.p1_address, s, LEFT_SHOULDER, RIGHT_SHOULDER),
+          ),
+        )
+      : null
+
+  // 11. L-P8-05 (Face-On): Reverse-C backward lean at Finish
+  let finishReverseCPct: number | null = null
+  if (cameraView === 'face_on' && targetDir !== 0 && torsoLen > 0.03) {
+    const msFin = midShoulderOf(fin)
+    const mhFin = midHipOf(fin)
+    if (msFin && mhFin) {
+      const backLean = (((msFin.x - mhFin.x) * -targetDir) / torsoLen) * 100
+      finishReverseCPct = Number(backLean.toFixed(1))
+    }
+  }
+
   // Finish balance stability (0.3-0.5s window after Finish, or trailing 400ms up to Finish)
   let finishBalanceStableSec: number | null = null
   const balanceSamples =
@@ -537,6 +723,17 @@ export function extractMetricsFromPhases(
     finishBalanceStableSec,
     kinematicSequenceOrder,
     overTheTopShiftPct,
+    addressArmReachDeg,
+    stanceWidthRatio,
+    backswingHipSwayPct,
+    trailKneeTopDeg,
+    reversePivotPct,
+    flyingElbowPct,
+    downswingHipSlidePct,
+    impactWeightOnLeadPct,
+    followThroughLeadElbowDeg,
+    finishShoulderTurnDeg,
+    finishReverseCPct,
     backswingDurationMs,
     downswingDurationMs,
     videoDurationMs,

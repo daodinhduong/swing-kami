@@ -202,6 +202,84 @@ const MAJOR_FAULT_COPY: Record<
     drillVi: 'Xem lại ảnh giai đoạn bị báo đỏ bên trên và tập vung chậm trước gương để chỉnh lại vị trí tay và thân người.',
     drillJa: '上の要改善フェーズの分解写真を確認し、鏡の前でゆっくりフォームを整えましょう。',
   },
+  ball_distance_far: {
+    fixVi: 'Bạn đang đứng hơi xa bóng nên hai tay phải vươn căng ra trước — hãy bước gần lại một chút để tay buông thẳng tự nhiên dưới vai.',
+    fixJa: 'ボールから少し離れすぎて腕が伸び切っています。少し近づき、肩の下に自然に腕が垂れる位置で構えましょう。',
+    drillVi: 'Vào tư thế chuẩn bị, thả tay phải rời cán gậy xem tay có buông thẳng xuống ngay vị trí cầm gậy không.',
+    drillJa: '構えた状態から右手を離し、腕が真下に自然にぶら下がる距離にボールを合わせましょう。',
+  },
+  ball_distance_close: {
+    fixVi: 'Bạn đang đứng hơi sát bóng khiến hai tay bị ép sát vào người — hãy lùi nhẹ ra sau để tay có khoảng trống vung thoải mái.',
+    fixJa: 'ボールに近すぎて腕が体に詰まっています。少し後ろに下がって腕の通り道を作りましょう。',
+    drillVi: 'Đứng cách bóng khoảng một nắm tay giữa đầu cán gậy và đùi để hai tay buông thoải mái.',
+    drillJa: 'グリップエンドと太ももの間にこぶし1〜1.5個分の余裕を作って構えましょう。',
+  },
+  stance_too_narrow: {
+    fixVi: 'Hai bàn chân đang đứng hơi khép hẹp nên dễ mất vững khi xoay người — hãy mở rộng chân ra bằng khoảng vai.',
+    fixJa: 'スタンスが少し狭すぎて軸が安定しにくいです。肩幅を目安にもう少し足を広げましょう。',
+    drillVi: 'Mở hai chân rộng ngang vai (rộng hơn nhẹ với gậy dài) để tạo trụ vững trước khi đánh.',
+    drillJa: '肩幅（長いクラブはやや広め）に足を開いて安定した土台を作りましょう。',
+  },
+  stance_too_wide: {
+    fixVi: 'Hai chân đang dang hơi quá rộng khiến hông bị cứng, khó xoay hết người — hãy thu hẹp chân lại vừa tầm vai.',
+    fixJa: 'スタンスが広すぎて腰が回りにくくなっています。肩幅程度に少し狭めましょう。',
+    drillVi: 'Thu hẹp khoảng cách hai bàn chân về ngang vai rồi tập xoay hông nhẹ nhàng qua lại.',
+    drillJa: '足を肩幅程度に調整し、腰がスムーズに回転する幅を確認しましょう。',
+  },
+  backswing_sway: {
+    fixVi: 'Khi đưa gậy lên, hông bị trượt ngang sang chân sau thay vì xoay gọn tại chỗ — dễ làm lệch tâm chạm bóng.',
+    fixJa: 'バックスイングで腰が後ろ足側へ横に流れています（スウェー）。打点がブレやすい原因です。',
+    drillVi: 'Đặt một chiếc ghế hoặc túi gậy chạm nhẹ bên hông chân sau khi tập vung không bóng, xoay hông mà không đẩy đổ vật cản.',
+    drillJa: '後ろ足の腰の横にキャディバッグを置き、押さずにその場で腰を回す素振りをしましょう。',
+  },
+  trail_knee_lock: {
+    fixVi: 'Gối chân sau bị duỗi thẳng đơ khi đưa gậy lên làm mất độ đàn hồi và dễ nâng cao người — hãy giữ gối sau hơi chùng nhẹ.',
+    fixJa: 'バックスイングで後ろの膝が伸び切っています。軽く曲げたまま保つと軸が安定します。',
+    drillVi: 'Giữ cảm giác gối chân sau luôn hơi chùng mềm như lúc chuẩn bị cho đến khi lên tới đỉnh.',
+    drillJa: 'アドレス時の後ろ膝の角度をトップまで保つ意識でゆっくり上げてみましょう。',
+  },
+  reverse_pivot: {
+    fixVi: 'Ở đỉnh cú đánh, thân trên đang bị nghiêng ngược về phía chân trước — thói quen này làm mất lực và dễ đánh vào đất.',
+    fixJa: 'トップで上体が目標方向へ傾いています（リバースピボット）。パワーロスとダフリの原因になります。',
+    drillVi: 'Tập xoay vai sao cho ngực xoay nhẹ về phía chân sau khi lên đỉnh, không đổ người về phía trước.',
+    drillJa: 'トップで胸が後ろ足側へしっかり回る感覚を確認し、目標側へ倒れないよう練習しましょう。',
+  },
+  flying_elbow: {
+    fixVi: 'Khuỷu tay sau bị nhấc bổng và chĩa ra xa thân người ở đỉnh cú đánh — hãy giữ khuỷu tay hướng xuống đất và gọn gần sườn hơn.',
+    fixJa: 'トップで後ろの肘が高く浮いて体から離れています（フライングエルボー）。肘が地面を向く意識を持ちましょう。',
+    drillVi: 'Kẹp nhẹ một chiếc khăn nhỏ dưới nách tay sau khi tập vung nửa biên độ để giữ khuỷu tay gọn sát thân.',
+    drillJa: '後ろ脇にタオルを挟んでハーフスイングし、肘が体から離れない感覚をつかみましょう。',
+  },
+  downswing_hip_slide: {
+    fixVi: 'Khi hạ gậy, hông bị trượt ngang quá mạnh về phía mục tiêu thay vì xoay mở — hãy giữ trụ chân trước vững để hông xoay quanh trục.',
+    fixJa: 'ダウンスイングで腰が目標方向へ横に流れすぎています。前足を壁にして回転する意識を持ちましょう。',
+    drillVi: 'Tập cảm giác chân trước làm "bức tường chặn", chuyển trọng tâm xong thì xoay mở hông thay vì đẩy trượt tiếp.',
+    drillJa: '前足をしっかり踏ん張る壁にして、腰を横に流さずその場で回転させる練習をしましょう。',
+  },
+  impact_hang_back: {
+    fixVi: 'Lúc chạm bóng trọng tâm vẫn còn đọng ở chân sau — hãy chuyển trọng lượng sang chân trước sớm hơn để đánh gọn vào bóng.',
+    fixJa: 'インパクトで体重が後ろ足に残っています（ハングバック）。前足へしっかり乗せて打ち抜きましょう。',
+    drillVi: 'Tập bài bước nhẹ chân trước về phía mục tiêu ngay trước khi hạ gậy để cảm nhận dồn trọng tâm sang chân trước.',
+    drillJa: 'ダウンスイングの始めに前足へ踏み込むステップ打ちで体重移動の感覚を養いましょう。',
+  },
+  chicken_wing: {
+    fixVi: 'Ngay sau khi chạm bóng, cánh tay trước bị co gập và kéo khuỷu ra ngoài — hãy để hai tay duỗi dài theo hướng mục tiêu sau khi qua bóng.',
+    fixJa: 'インパクト直後にリード側の肘が曲がって引けています（チキンウィング）。目標方向へ腕を伸ばして振り抜きましょう。',
+    drillVi: 'Tập đánh nhẹ và cảm giác vươn thẳng cả hai cánh tay về phía mục tiêu ở đoạn theo bóng như đang bắt tay ai đó phía trước.',
+    drillJa: 'フォローで両腕を目標方向へまっすぐ伸ばし、握手をするように振り抜く練習をしましょう。',
+  },
+  incomplete_finish_turn: {
+    fixVi: 'Khi kết thúc cú đánh, ngực và thân trên vẫn chưa xoay hết về phía mục tiêu — hãy để đà gậy kéo xoay trọn người tự nhiên.',
+    fixJa: 'フィニッシュで胸が目標方向まで回り切っていません。最後まで自然に体を回し切りましょう。',
+    drillVi: 'Đánh nhẹ và kiểm tra lúc dừng lại: khóa thắt lưng và ngực đều hướng thẳng về phía mục tiêu.',
+    drillJa: '打ち終わったときにおへそと胸が目標を正面から向いているか毎回チェックしましょう。',
+  },
+  reverse_c_finish: {
+    fixVi: 'Ở tư thế kết thúc bạn bị ngả lưng uốn cong ra sau — hãy đứng thẳng trục thoải mái trên chân trước để bảo vệ lưng dưới.',
+    fixJa: 'フィニッシュで背中が後ろに反っています（リバースC）。腰への負担を減らすため前足の上に真っ直ぐ立ちましょう。',
+    drillVi: 'Kết thúc cú đánh với tư thế đứng thẳng tự nhiên trên chân trước, không cố ưỡn ngực hay ngả người ra sau.',
+    drillJa: '前足の上にすっと真っ直ぐ立つフィニッシュを意識し、腰を反らせないようにしましょう。',
+  },
 }
 
 const PHASE_NAMES: Record<SwingPhase, { vi: string; ja: string }> = {

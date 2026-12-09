@@ -289,6 +289,97 @@ export function evaluateSwingScore(
     majorFaults.push({ id: 'over_the_top', penalty: 6, phase: 'p5_downswing' })
   }
 
+  // Extended per-phase faults (11 feasible MediaPipe body-joint checks across P1..P8)
+  if (context.cameraView === 'dtl' && metrics.addressArmReachDeg != null) {
+    if (metrics.addressArmReachDeg > 28) {
+      majorFaults.push({ id: 'ball_distance_far', penalty: 3, phase: 'p1_address' })
+    } else if (metrics.addressArmReachDeg < -6) {
+      majorFaults.push({ id: 'ball_distance_close', penalty: 3, phase: 'p1_address' })
+    }
+  }
+
+  if (context.cameraView === 'face_on' && metrics.stanceWidthRatio != null) {
+    if (metrics.stanceWidthRatio < 0.85) {
+      majorFaults.push({ id: 'stance_too_narrow', penalty: 3, phase: 'p1_address' })
+    } else if (metrics.stanceWidthRatio > 1.75) {
+      majorFaults.push({ id: 'stance_too_wide', penalty: 3, phase: 'p1_address' })
+    }
+  }
+
+  if (
+    context.cameraView === 'face_on' &&
+    metrics.backswingHipSwayPct != null &&
+    metrics.backswingHipSwayPct > 14
+  ) {
+    majorFaults.push({ id: 'backswing_sway', penalty: 5, phase: 'p3_backswing' })
+  }
+
+  if (
+    context.cameraView === 'dtl' &&
+    metrics.trailKneeTopDeg != null &&
+    metrics.trailKneeTopDeg > 172 &&
+    !profile.injuries.includes('knee')
+  ) {
+    majorFaults.push({ id: 'trail_knee_lock', penalty: 3, phase: 'p3_backswing' })
+  }
+
+  if (
+    context.cameraView === 'face_on' &&
+    metrics.reversePivotPct != null &&
+    metrics.reversePivotPct > 12
+  ) {
+    majorFaults.push({ id: 'reverse_pivot', penalty: 5, phase: 'p4_top' })
+  }
+
+  if (
+    context.cameraView === 'dtl' &&
+    metrics.flyingElbowPct != null &&
+    metrics.flyingElbowPct > 18
+  ) {
+    majorFaults.push({ id: 'flying_elbow', penalty: 4, phase: 'p4_top' })
+  }
+
+  if (
+    context.cameraView === 'face_on' &&
+    metrics.downswingHipSlidePct != null &&
+    metrics.downswingHipSlidePct > 12
+  ) {
+    majorFaults.push({ id: 'downswing_hip_slide', penalty: 4, phase: 'p5_downswing' })
+  }
+
+  if (
+    context.cameraView === 'face_on' &&
+    metrics.impactWeightOnLeadPct != null &&
+    metrics.impactWeightOnLeadPct < 52
+  ) {
+    majorFaults.push({ id: 'impact_hang_back', penalty: 5, phase: 'p6_impact' })
+  }
+
+  if (
+    context.cameraView === 'face_on' &&
+    metrics.followThroughLeadElbowDeg != null &&
+    metrics.followThroughLeadElbowDeg < 148
+  ) {
+    majorFaults.push({ id: 'chicken_wing', penalty: 5, phase: 'p7_follow_through' })
+  }
+
+  if (
+    context.cameraView === 'face_on' &&
+    metrics.finishShoulderTurnDeg != null &&
+    metrics.finishShoulderTurnDeg < 55 &&
+    !profile.injuries.includes('lower_back')
+  ) {
+    majorFaults.push({ id: 'incomplete_finish_turn', penalty: 3, phase: 'p8_finish' })
+  }
+
+  if (
+    context.cameraView === 'face_on' &&
+    metrics.finishReverseCPct != null &&
+    metrics.finishReverseCPct > 22
+  ) {
+    majorFaults.push({ id: 'reverse_c_finish', penalty: 4, phase: 'p8_finish' })
+  }
+
   const finishBalance = byId.get('5.2_finish_balance')
   if (
     finishBalance &&
@@ -315,6 +406,9 @@ export function evaluateSwingScore(
     }
   }
 
+  // Sort ALL detected faults by severity (highest penalty first) so top issues always appear first
+  majorFaults.sort((a, b) => b.penalty - a.penalty)
+
   const totalDeduction = Math.min(
     18,
     majorFaults.reduce((sum, f) => sum + f.penalty, 0),
@@ -325,8 +419,8 @@ export function evaluateSwingScore(
     : biomechanicalScore
 
   let totalScore = Math.min(100, Math.max(0, rawTotalScore - totalDeduction))
-  // Grade ceiling: a swing with a Major Fault cannot receive 'excellent' (85+)
-  if (majorFaults.length > 0 && totalScore >= 85) {
+  // Grade ceiling: a swing with a severe fault (penalty >= 5) cannot receive 'excellent' (85+)
+  if (majorFaults.some((f) => f.penalty >= 5) && totalScore >= 85) {
     totalScore = 84
   }
 

@@ -96,6 +96,19 @@ export interface ExtractedSwingMetrics {
   kinematicSequenceOrder?: 'pelvis_first' | 'simultaneous' | 'arms_first' | null
   overTheTopShiftPct?: number | null
 
+  // Extended per-phase fault metrics (P1..P8)
+  addressArmReachDeg?: number | null // L-P1-08 (DTL)
+  stanceWidthRatio?: number | null // L-P1-09 (Face-On)
+  backswingHipSwayPct?: number | null // L-P3-03 (Face-On)
+  trailKneeTopDeg?: number | null // L-P3-05 (DTL)
+  reversePivotPct?: number | null // L-P4-08 (Face-On)
+  flyingElbowPct?: number | null // L-P4-09 (DTL)
+  downswingHipSlidePct?: number | null // L-P5-04 (Face-On)
+  impactWeightOnLeadPct?: number | null // L-P6-07 (Face-On)
+  followThroughLeadElbowDeg?: number | null // L-P7-01 (Face-On)
+  finishShoulderTurnDeg?: number | null // L-P8-04 (Face-On)
+  finishReverseCPct?: number | null // L-P8-05 (Face-On)
+
   // Timing metadata
   backswingDurationMs: number | null
   downswingDurationMs: number | null

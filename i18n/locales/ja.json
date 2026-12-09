@@ -123,7 +123,20 @@
     "arms_first_sequence": "腰より先に腕から振り下ろしている（手打ち）",
     "over_the_top": "切り返しで手が前に出る（アウトサイドイン）",
     "finish_loss_balance": "打ち終わり後にバランスを崩しやすい",
-    "weak_core_phase": "{phase}のフォーム崩れが目立つ"
+    "weak_core_phase": "{phase}のフォーム崩れが目立つ",
+    "ball_distance_far": "ボールから遠く、腕が伸び切っている",
+    "ball_distance_close": "ボールに近すぎて腕が詰まっている",
+    "stance_too_narrow": "アドレスの足幅が少し狭い",
+    "stance_too_wide": "アドレスの足幅が広すぎる",
+    "backswing_sway": "上げるときに腰が横に流れている（スウェー）",
+    "trail_knee_lock": "上げるときに後ろの膝が伸び切っている",
+    "reverse_pivot": "トップで上体が前足側へ傾いている",
+    "flying_elbow": "トップで後ろの肘が浮いて体から離れている",
+    "downswing_hip_slide": "切り返しで腰が横に流れすぎている",
+    "impact_hang_back": "インパクトで体重が後ろ足に残っている",
+    "chicken_wing": "打った直後にリード腕が曲がって引けている",
+    "incomplete_finish_turn": "フィニッシュで体が目標まで回り切っていない",
+    "reverse_c_finish": "フィニッシュで背中が後ろに反っている"
   },
   "criterion": {
     "1_1_spine_angle": "構え時の背中の前傾角度",

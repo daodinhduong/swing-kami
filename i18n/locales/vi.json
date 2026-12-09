@@ -123,7 +123,20 @@
     "arms_first_sequence": "Đánh bằng tay trước khi xoay hông",
     "over_the_top": "Đánh bổ từ ngoài vào trong khi hạ gậy",
     "finish_loss_balance": "Mất thăng bằng sau khi kết thúc",
-    "weak_core_phase": "Lệch dáng rõ ở nhịp {phase}"
+    "weak_core_phase": "Lệch dáng rõ ở nhịp {phase}",
+    "ball_distance_far": "Đứng hơi xa bóng, tay bị vươn căng",
+    "ball_distance_close": "Đứng hơi sát bóng, tay bị ép sát người",
+    "stance_too_narrow": "Hai chân đứng hơi hẹp khi chuẩn bị",
+    "stance_too_wide": "Hai chân dang hơi quá rộng khi chuẩn bị",
+    "backswing_sway": "Hông trượt ngang sang chân sau khi lên gậy",
+    "trail_knee_lock": "Gối chân sau bị duỗi thẳng đơ khi lên gậy",
+    "reverse_pivot": "Nghiêng ngược trục về chân trước ở đỉnh",
+    "flying_elbow": "Khuỷu tay sau bị nhấc cao, chĩa xa thân ở đỉnh",
+    "downswing_hip_slide": "Hông trượt ngang quá nhiều khi hạ gậy",
+    "impact_hang_back": "Trọng tâm còn đọng ở chân sau lúc chạm bóng",
+    "chicken_wing": "Tay trước bị co gập sau khi chạm bóng",
+    "incomplete_finish_turn": "Chưa xoay hết ngực về mục tiêu khi kết thúc",
+    "reverse_c_finish": "Ngả lưng ra sau ở tư thế kết thúc"
   },
   "criterion": {
     "1_1_spine_angle": "Góc cúi lưng khi đứng vào bóng",

@@ -78,6 +78,19 @@ export type MajorFaultId =
   | 'over_the_top'
   | 'weak_core_phase'
   | 'finish_loss_balance'
+  | 'ball_distance_far'
+  | 'ball_distance_close'
+  | 'stance_too_narrow'
+  | 'stance_too_wide'
+  | 'backswing_sway'
+  | 'trail_knee_lock'
+  | 'reverse_pivot'
+  | 'flying_elbow'
+  | 'downswing_hip_slide'
+  | 'impact_hang_back'
+  | 'chicken_wing'
+  | 'incomplete_finish_turn'
+  | 'reverse_c_finish'
 
 export interface MajorFault {
   id: MajorFaultId

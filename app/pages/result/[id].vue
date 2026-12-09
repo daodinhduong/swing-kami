@@ -111,13 +111,21 @@ async function handleDelete() {
           :key="`${fault.id}-${fault.phase ?? ''}`"
           class="flex items-center justify-between gap-2 rounded-xl bg-slate-950/70 border border-rose-900/50 px-3 py-2 text-xs"
         >
-          <span class="text-slate-100 font-medium">
-            {{
-              fault.id === 'weak_core_phase' && fault.phase
-                ? $t('majorFault.weak_core_phase', { phase: $t(`phaseShort.${fault.phase}`) })
-                : $t(`majorFault.${fault.id}`)
-            }}
-          </span>
+          <div class="flex items-center gap-2 min-w-0">
+            <span
+              v-if="fault.phase"
+              class="shrink-0 px-1.5 py-0.5 rounded bg-rose-500/15 text-[10px] font-semibold text-rose-300"
+            >
+              {{ $t(`phaseShort.${fault.phase}`) }}
+            </span>
+            <span class="text-slate-100 font-medium">
+              {{
+                fault.id === 'weak_core_phase' && fault.phase
+                  ? $t('majorFault.weak_core_phase', { phase: $t(`phaseShort.${fault.phase}`) })
+                  : $t(`majorFault.${fault.id}`)
+              }}
+            </span>
+          </div>
           <span class="shrink-0 font-mono text-[11px] font-bold text-rose-400">
             {{ $t('majorFault.deductionBadge', { pts: fault.penalty }) }}
           </span>

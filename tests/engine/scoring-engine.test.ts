@@ -540,4 +540,63 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
     // 3-frame median around P4 must cancel the single-frame spike and stay ~180 deg
     expect(metrics.leadArmElbowDeg).toBeGreaterThan(175)
   })
+
+  it('detects extended per-phase faults (sway, chicken wing, hang back, flying elbow, stance/ball distance) and surfaces human advice', () => {
+    const profile: PlayerProfileInput = {
+      gender: 'male',
+      age: 30,
+      heightCm: 175,
+      weightKg: 72,
+      handedness: 'right',
+      skillLevel: 'beginner',
+      injuries: [],
+      preferredLang: 'vi',
+    }
+
+    const faceOnFaults = evaluateSwingScore(
+      {
+        ...sampleMetrics,
+        stanceWidthRatio: 0.72,
+        backswingHipSwayPct: 19,
+        reversePivotPct: 16,
+        impactWeightOnLeadPct: 42,
+        followThroughLeadElbowDeg: 132,
+        finishReverseCPct: 28,
+      },
+      profile,
+      { clubType: 'iron_7', cameraView: 'face_on' },
+    )
+
+    const faceOnIds = faceOnFaults.majorFaults?.map((f) => f.id) ?? []
+    expect(faceOnIds).toEqual(
+      expect.arrayContaining([
+        'stance_too_narrow',
+        'backswing_sway',
+        'reverse_pivot',
+        'impact_hang_back',
+        'chicken_wing',
+        'reverse_c_finish',
+      ]),
+    )
+    expect(faceOnFaults.totalDeduction).toBe(18) // capped at 18
+    expect(faceOnFaults.gradeTier).not.toBe('excellent')
+
+    const dtlFaults = evaluateSwingScore(
+      {
+        ...sampleMetrics,
+        addressArmReachDeg: 34,
+        trailKneeTopDeg: 176,
+        flyingElbowPct: 22,
+      },
+      profile,
+      { clubType: 'iron_7', cameraView: 'dtl' },
+    )
+    expect(dtlFaults.majorFaults?.map((f) => f.id)).toEqual(
+      expect.arrayContaining(['ball_distance_far', 'trail_knee_lock', 'flying_elbow']),
+    )
+
+    const advice = generateRuleBasedAdvice(faceOnFaults, profile)
+    expect(advice.vi.priorityFixes.length).toBeGreaterThanOrEqual(2)
+    expect(advice.ja.priorityFixes.length).toBeGreaterThanOrEqual(2)
+  })
 })
