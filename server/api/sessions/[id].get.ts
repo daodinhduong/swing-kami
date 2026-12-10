@@ -1,19 +1,32 @@
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { SWING_PHASES } from '../../../shared/types/pose'
 import { useDb, schema } from '../../db'
+import { requireAuthUser } from '../../utils/auth'
 import { getFrameSignedUrl } from '../../utils/storage'
 
 export default defineEventHandler(async (event) => {
+  const user = await requireAuthUser(event)
+
   const id = getRouterParam(event, 'id')
   if (!id) {
     throw createError({ statusCode: 400, statusMessage: 'Missing session id' })
   }
 
   const db = useDb()
+  const [profile] = await db
+    .select({ id: schema.playerProfiles.id })
+    .from(schema.playerProfiles)
+    .where(eq(schema.playerProfiles.userId, user.id))
+    .limit(1)
+
+  if (!profile) {
+    throw createError({ statusCode: 404, statusMessage: 'Session not found' })
+  }
+
   const [session] = await db
     .select()
     .from(schema.swingSessions)
-    .where(eq(schema.swingSessions.id, id))
+    .where(and(eq(schema.swingSessions.id, id), eq(schema.swingSessions.profileId, profile.id)))
     .limit(1)
 
   if (!session) {

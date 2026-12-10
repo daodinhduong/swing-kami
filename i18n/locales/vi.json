@@ -191,7 +191,43 @@
     "clearFilters": "Xóa bộ lọc",
     "delete": "Xóa",
     "confirmDelete": "Chắc chắn?",
-    "deviceNote": "Lịch sử được lưu gắn với trình duyệt trên thiết bị này."
+    "deviceNote": "Lịch sử được đồng bộ theo tài khoản của bạn trên mọi thiết bị."
+  },
+  "auth": {
+    "loginTitle": "Đăng nhập tài khoản",
+    "loginSubtitle": "Đăng nhập để phân tích cú swing và lưu lịch sử trên mọi thiết bị.",
+    "registerTitle": "Tạo tài khoản mới",
+    "registerSubtitle": "Đăng ký nhanh bằng email để bắt đầu chấm điểm cú đánh golf bằng AI.",
+    "email": "Email",
+    "emailPlaceholder": "ban{'@'}example.com",
+    "password": "Mật khẩu",
+    "passwordHint": "Tối thiểu 6 ký tự",
+    "confirmPassword": "Nhập lại mật khẩu",
+    "loginButton": "Đăng nhập",
+    "registerButton": "Đăng ký",
+    "logout": "Đăng xuất",
+    "noAccount": "Chưa có tài khoản?",
+    "hasAccount": "Đã có tài khoản?",
+    "loginLink": "Đăng nhập",
+    "registerLink": "Đăng ký",
+    "errInvalidCredentials": "Email hoặc mật khẩu không đúng.",
+    "errEmailTaken": "Email này đã được đăng ký. Vui lòng đăng nhập.",
+    "errPasswordShort": "Mật khẩu phải có ít nhất 6 ký tự.",
+    "errPasswordMismatch": "Mật khẩu nhập lại không khớp.",
+    "errGeneric": "Có lỗi xảy ra, vui lòng thử lại."
+  },
+  "landing": {
+    "heroTitle": "Phân tích cú swing golf bằng AI trong vài giây",
+    "heroSubtitle": "Tự động tách 8 pha đánh chuẩn, chấm điểm sinh cơ học so với Pro và gợi ý sửa lỗi trực quan bằng ngôn ngữ dễ hiểu.",
+    "goAnalyze": "Bắt đầu phân tích ngay",
+    "ctaRegister": "Đăng ký miễn phí",
+    "ctaLogin": "Đăng nhập",
+    "feat1Title": "Tách tự động 8 pha",
+    "feat1Desc": "AI nhận diện chuẩn xác từ lúc chuẩn bị đến khi kết thúc cú đánh trên cả góc quay sau lưng và chính diện.",
+    "feat2Title": "Chấm điểm & bắt lỗi rõ ràng",
+    "feat2Desc": "Phát hiện lỗi tư thế theo từng pha và đưa ra 1–2 bài tập thực hành ngay cho cú đánh tiếp theo.",
+    "feat3Title": "Đồng bộ tài khoản",
+    "feat3Desc": "Lưu trữ hồ sơ thể chất và toàn bộ lịch sử tiến bộ theo tài khoản riêng, xem lại mọi lúc mọi nơi."
   },
   "disclaimer": {
     "scopeAndMedical": "Lưu ý: SwingKami phân tích kỹ thuật dựa trên hình ảnh các khớp cơ thể (chưa đo góc mặt gậy hay khoảng cách bóng). Các nhận xét chỉ mang tính tham khảo kỹ thuật thể thao, không thay thế tư vấn y khoa đối với người có chấn thương."

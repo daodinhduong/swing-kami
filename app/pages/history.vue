@@ -4,7 +4,6 @@ import type { ClubType } from '../../shared/types/profile'
 import type { GradeTier, SwingSessionSummaryDto } from '../../shared/types/scoring'
 
 const { locale, t } = useI18n()
-const deviceId = useDeviceId()
 
 const sessions = ref<SwingSessionSummaryDto[]>([])
 const loading = ref(true)
@@ -19,13 +18,7 @@ async function loadSessions() {
   loading.value = true
   errorMessage.value = null
   try {
-    if (!deviceId.value) {
-      sessions.value = []
-      return
-    }
-    const res = await $fetch<{ sessions: SwingSessionSummaryDto[] }>('/api/sessions', {
-      headers: { 'x-device-id': deviceId.value },
-    })
+    const res = await $fetch<{ sessions: SwingSessionSummaryDto[] }>('/api/sessions')
     sessions.value = res.sessions ?? []
   } catch (err) {
     errorMessage.value = err instanceof Error ? err.message : 'Failed to load history'

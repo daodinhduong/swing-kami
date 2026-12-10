@@ -191,7 +191,43 @@
     "clearFilters": "フィルターを解除",
     "delete": "削除",
     "confirmDelete": "削除する？",
-    "deviceNote": "履歴はこの端末のブラウザに紐づけて保存されています。"
+    "deviceNote": "履歴はアカウントに同期され、どの端末からでも確認できます。"
+  },
+  "auth": {
+    "loginTitle": "ログイン",
+    "loginSubtitle": "ログインしてスイング分析と履歴の同期を始めましょう。",
+    "registerTitle": "アカウント作成",
+    "registerSubtitle": "メールアドレスで簡単に登録し、AIスイング診断を始められます。",
+    "email": "メールアドレス",
+    "emailPlaceholder": "you{'@'}example.com",
+    "password": "パスワード",
+    "passwordHint": "6文字以上",
+    "confirmPassword": "パスワード（確認）",
+    "loginButton": "ログイン",
+    "registerButton": "アカウントを作成",
+    "logout": "ログアウト",
+    "noAccount": "アカウントをお持ちでないですか？",
+    "hasAccount": "すでにアカウントをお持ちですか？",
+    "loginLink": "ログイン",
+    "registerLink": "新規登録",
+    "errInvalidCredentials": "メールアドレスまたはパスワードが正しくありません。",
+    "errEmailTaken": "このメールアドレスはすでに登録されています。",
+    "errPasswordShort": "パスワードは6文字以上で入力してください。",
+    "errPasswordMismatch": "確認用パスワードが一致しません。",
+    "errGeneric": "エラーが発生しました。もう一度お試しください。"
+  },
+  "landing": {
+    "heroTitle": "AIがゴルフスイングを数秒で徹底分析",
+    "heroSubtitle": "8フェーズを自動検出し、プロ基準との比較採点と分かりやすい改善アドバイスをお届けします。",
+    "goAnalyze": "スイング分析を始める",
+    "ctaRegister": "無料で新規登録",
+    "ctaLogin": "ログイン",
+    "feat1Title": "8フェーズ自動分解",
+    "feat1Desc": "アドレスからフィニッシュまで、後方・正面どちらのアングルでもAIが自動で切り出します。",
+    "feat2Title": "100点満点＆ミス検出",
+    "feat2Desc": "フェーズごとのフォーム崩れを特定し、次の1球で試せる実践ドリルを提案します。",
+    "feat3Title": "アカウントで履歴同期",
+    "feat3Desc": "プロフィールと過去の分析履歴をアカウントに保存し、上達の推移をいつでも確認できます。"
   },
   "disclaimer": {
     "scopeAndMedical": "ご注意：SwingKamiは身体の関節画像に基づく技術分析です（クラブフェース角や飛距離は計測対象外）。コメントはスポーツ技術の参考情報であり、怪我のある方の医療相談に代わるものではありません。"

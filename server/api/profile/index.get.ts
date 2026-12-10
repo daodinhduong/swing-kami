@@ -1,17 +1,15 @@
 import { eq } from 'drizzle-orm'
 import { useDb, schema } from '../../db'
+import { requireAuthUser } from '../../utils/auth'
 
 export default defineEventHandler(async (event) => {
-  const deviceId = getHeader(event, 'x-device-id')?.trim()
-  if (!deviceId) {
-    throw createError({ statusCode: 400, statusMessage: 'Missing x-device-id header' })
-  }
+  const user = await requireAuthUser(event)
 
   const db = useDb()
   const [profile] = await db
     .select()
     .from(schema.playerProfiles)
-    .where(eq(schema.playerProfiles.deviceId, deviceId))
+    .where(eq(schema.playerProfiles.userId, user.id))
     .limit(1)
 
   return { profile: profile ?? null }

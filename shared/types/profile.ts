@@ -42,7 +42,8 @@ export interface PlayerProfileInput {
 
 export interface PlayerProfileDto extends PlayerProfileInput {
   id: string
-  deviceId: string
+  userId?: string | null
+  deviceId?: string | null
   createdAt: string
   updatedAt: string
 }

@@ -88,7 +88,6 @@ export function usePosePipeline() {
   const stage = ref<PipelineStage>('idle')
   const progressPct = ref(0)
   const errorMessage = ref<string | null>(null)
-  const deviceId = useDeviceId()
 
   async function loadVideoElement(blob: Blob): Promise<{ video: HTMLVideoElement; url: string; durationSec: number }> {
     const url = URL.createObjectURL(blob)
@@ -447,7 +446,6 @@ export function usePosePipeline() {
 
       const res = await $fetch<{ session: SwingReportDto }>('/api/sessions', {
         method: 'POST',
-        headers: { 'x-device-id': deviceId.value },
         body: {
           clubType: resolvedContext.clubType,
           cameraView: resolvedContext.cameraView,

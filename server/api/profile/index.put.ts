@@ -1,12 +1,10 @@
 import { eq } from 'drizzle-orm'
 import { useDb, schema } from '../../db'
+import { requireAuthUser } from '../../utils/auth'
 import { playerProfileSchema } from '../../utils/validation'
 
 export default defineEventHandler(async (event) => {
-  const deviceId = getHeader(event, 'x-device-id')?.trim()
-  if (!deviceId) {
-    throw createError({ statusCode: 400, statusMessage: 'Missing x-device-id header' })
-  }
+  const user = await requireAuthUser(event)
 
   const body = await readBody(event)
   const parsed = playerProfileSchema.safeParse(body)
@@ -24,7 +22,7 @@ export default defineEventHandler(async (event) => {
   const [existing] = await db
     .select()
     .from(schema.playerProfiles)
-    .where(eq(schema.playerProfiles.deviceId, deviceId))
+    .where(eq(schema.playerProfiles.userId, user.id))
     .limit(1)
 
   if (existing) {
@@ -40,7 +38,7 @@ export default defineEventHandler(async (event) => {
   const [created] = await db
     .insert(schema.playerProfiles)
     .values({
-      deviceId,
+      userId: user.id,
       ...parsed.data,
       createdAt: now,
       updatedAt: now,

@@ -107,14 +107,14 @@ export const users = pgTable('users', {
 })
 
 /**
- * 2. player_profiles (Phase 1 via device_id, Phase 3 linked to user_id)
+ * 2. player_profiles (Linked 1:1 to users.id)
  */
 export const playerProfiles = pgTable(
   'player_profiles',
   {
     id: uuid('id').defaultRandom().primaryKey(),
-    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
-    deviceId: varchar('device_id', { length: 128 }).notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    deviceId: varchar('device_id', { length: 128 }),
     gender: genderEnum('gender').notNull(),
     age: integer('age').notNull(),
     heightCm: real('height_cm').notNull(),
@@ -127,8 +127,7 @@ export const playerProfiles = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex('player_profiles_device_id_idx').on(table.deviceId),
-    index('player_profiles_user_id_idx').on(table.userId),
+    uniqueIndex('player_profiles_user_id_idx').on(table.userId),
   ],
 )
 

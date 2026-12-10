@@ -1,20 +1,18 @@
 import { desc, eq, inArray } from 'drizzle-orm'
 import { useDb, schema } from '../../db'
+import { requireAuthUser } from '../../utils/auth'
 import { getFrameSignedUrl } from '../../utils/storage'
 
 const THUMBNAIL_PHASE_PRIORITY = ['p6_impact', 'p4_top', 'p1_address'] as const
 
 export default defineEventHandler(async (event) => {
-  const deviceId = getHeader(event, 'x-device-id')?.trim()
-  if (!deviceId) {
-    throw createError({ statusCode: 400, statusMessage: 'Missing x-device-id header' })
-  }
+  const user = await requireAuthUser(event)
 
   const db = useDb()
   const [profile] = await db
     .select()
     .from(schema.playerProfiles)
-    .where(eq(schema.playerProfiles.deviceId, deviceId))
+    .where(eq(schema.playerProfiles.userId, user.id))
     .limit(1)
 
   if (!profile) {

@@ -31,5 +31,6 @@ export default defineNuxtConfig({
     r2Bucket: process.env.R2_BUCKET || 'swingkami-media',
     r2PublicUrl: process.env.R2_PUBLIC_URL || '',
     geminiApiKey: process.env.GEMINI_API_KEY || '',
+    authSecret: process.env.AUTH_SECRET || 'swingkami-local-dev-auth-secret-change-in-prod',
   },
 })

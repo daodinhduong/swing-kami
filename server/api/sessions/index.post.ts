@@ -4,6 +4,7 @@ import { evaluateProSimilarity } from '../../../shared/engine/pro-similarity'
 import { evaluateSwingScore } from '../../../shared/engine/scoring-engine'
 import { useDb, schema } from '../../db'
 import { generateBilingualCoachAdvice } from '../../services/llm-coach.service'
+import { requireAuthUser } from '../../utils/auth'
 import { getFrameSignedUrl, uploadFrameImage } from '../../utils/storage'
 import { createSessionSchema } from '../../utils/validation'
 
@@ -17,10 +18,7 @@ function decodeDataUrl(dataUrl: string): { buffer: Buffer; contentType: string }
 }
 
 export default defineEventHandler(async (event) => {
-  const deviceId = getHeader(event, 'x-device-id')?.trim()
-  if (!deviceId) {
-    throw createError({ statusCode: 400, statusMessage: 'Missing x-device-id header' })
-  }
+  const user = await requireAuthUser(event)
 
   const body = await readBody(event)
   const parsed = createSessionSchema.safeParse(body)
@@ -36,7 +34,7 @@ export default defineEventHandler(async (event) => {
   const [profile] = await db
     .select()
     .from(schema.playerProfiles)
-    .where(eq(schema.playerProfiles.deviceId, deviceId))
+    .where(eq(schema.playerProfiles.userId, user.id))
     .limit(1)
 
   if (!profile) {
