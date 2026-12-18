@@ -171,7 +171,30 @@
     "drills": "次の1球で試すドリル",
     "newSwing": "もう一度撮影",
     "changeClub": "クラブ変更",
-    "deleteSession": "データ削除"
+    "deleteSession": "データ削除",
+    "tapToZoom": "タップして拡大",
+    "swipeHint": "左右にスワイプしてフェーズ切替",
+    "prevPhase": "前のフェーズ",
+    "nextPhase": "次のフェーズ"
+  },
+  "scoreBreakdown": {
+    "title": "スコアの内訳 ({score}/100)",
+    "baseScore": "基礎スコア",
+    "proFormLabel": "プロ基準フォーム",
+    "bioAnglesLabel": "関節・技術角度",
+    "faultPenaltyLabel": "重要エラー減点",
+    "visionAuditLabel": "AI画像補正",
+    "ceilingNote": "重要エラーがあるため上限84点",
+    "whyLostPoints": "不足した{pts}点の内訳を見る",
+    "hideDetails": "スコア内訳を閉じる",
+    "lostInBase": "基礎スコアで100点満点から-{pts}点",
+    "proFormShortfall": "プロ基準との差（比重 {weight}%）",
+    "bioShortfall": "5項目角度の不足分（比重 {weight}%）",
+    "weakestPhasesTitle": "フォーム差が大きいフェーズ",
+    "lostByCategoryTitle": "5項目ごとの不足スコア",
+    "missingPts": "-{pts}点",
+    "fullPts": "満点",
+    "noFaults": "重要エラーなし"
   },
   "history": {
     "title": "分析履歴",

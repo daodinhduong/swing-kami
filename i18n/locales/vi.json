@@ -171,7 +171,30 @@
     "drills": "Gợi ý thực hành ngay",
     "newSwing": "Quay cú mới",
     "changeClub": "Đổi gậy khác",
-    "deleteSession": "Xóa dữ liệu"
+    "deleteSession": "Xóa dữ liệu",
+    "tapToZoom": "Chạm ảnh để phóng to",
+    "swipeHint": "Vuốt trái / phải để chuyển pha",
+    "prevPhase": "Pha trước",
+    "nextPhase": "Pha tiếp"
+  },
+  "scoreBreakdown": {
+    "title": "Cách tính điểm ({score}/100)",
+    "baseScore": "Điểm nền",
+    "proFormLabel": "Khớp form Pro",
+    "bioAnglesLabel": "Góc độ kỹ thuật",
+    "faultPenaltyLabel": "Trừ lỗi nặng",
+    "visionAuditLabel": "AI nhìn ảnh",
+    "ceilingNote": "Giới hạn tối đa 84đ khi còn lỗi nặng",
+    "whyLostPoints": "Xem chi tiết {pts}đ bị hụt ở đâu",
+    "hideDetails": "Thu gọn chi tiết điểm",
+    "lostInBase": "Hụt {pts}đ ở điểm nền (so với 100đ)",
+    "proFormShortfall": "Lệch form Pro (trọng số {weight}%)",
+    "bioShortfall": "Chưa đạt tối đa 5 nhóm góc (trọng số {weight}%)",
+    "weakestPhasesTitle": "Các pha lệch form Pro nhiều nhất",
+    "lostByCategoryTitle": "Điểm bị hụt theo 5 nhóm kỹ thuật",
+    "missingPts": "hụt {pts}đ",
+    "fullPts": "Đạt tối đa",
+    "noFaults": "Không có lỗi nặng"
   },
   "history": {
     "title": "Lịch sử đánh giá",

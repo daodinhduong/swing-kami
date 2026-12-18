@@ -47,30 +47,92 @@ function getPhasePenalty(phase: SwingPhase): number {
 const selectedIdx = ref<number | null>(null)
 const isZoomed = ref(false)
 
+// Touch & mouse swipe state for Lightbox next/prev navigation (active at 1x zoom)
+const swipeStartX = ref(0)
+const swipeStartY = ref(0)
+const swipeOffsetX = ref(0)
+const isSwiping = ref(false)
+const suppressClickAfterSwipe = ref(false)
+
 const selectedFrame = computed(() =>
   selectedIdx.value !== null ? orderedFrames.value[selectedIdx.value] ?? null : null,
 )
 
+function resetSwipe() {
+  swipeOffsetX.value = 0
+  isSwiping.value = false
+}
+
 function openLightbox(idx: number) {
   selectedIdx.value = idx
   isZoomed.value = false
+  resetSwipe()
 }
 
 function closeLightbox() {
   selectedIdx.value = null
   isZoomed.value = false
+  resetSwipe()
+}
+
+function selectFrame(idx: number) {
+  if (!orderedFrames.value.length) return
+  selectedIdx.value = idx
+  isZoomed.value = false
+  resetSwipe()
 }
 
 function prevFrame() {
   if (selectedIdx.value === null || !orderedFrames.value.length) return
   selectedIdx.value = (selectedIdx.value - 1 + orderedFrames.value.length) % orderedFrames.value.length
   isZoomed.value = false
+  resetSwipe()
 }
 
 function nextFrame() {
   if (selectedIdx.value === null || !orderedFrames.value.length) return
   selectedIdx.value = (selectedIdx.value + 1) % orderedFrames.value.length
   isZoomed.value = false
+  resetSwipe()
+}
+
+function onPointerDown(e: PointerEvent) {
+  if (isZoomed.value) return
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  swipeStartX.value = e.clientX
+  swipeStartY.value = e.clientY
+  swipeOffsetX.value = 0
+  isSwiping.value = true
+  suppressClickAfterSwipe.value = false
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!isSwiping.value || isZoomed.value) return
+  const dx = e.clientX - swipeStartX.value
+  const dy = e.clientY - swipeStartY.value
+  if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+    swipeOffsetX.value = Math.max(-180, Math.min(180, dx))
+    suppressClickAfterSwipe.value = true
+  }
+}
+
+function onPointerUp() {
+  if (!isSwiping.value) return
+  const dx = swipeOffsetX.value
+  resetSwipe()
+  if (dx <= -45) {
+    nextFrame()
+  } else if (dx >= 45) {
+    prevFrame()
+  }
+}
+
+function onImageClick() {
+  if (suppressClickAfterSwipe.value) {
+    suppressClickAfterSwipe.value = false
+    return
+  }
+  isZoomed.value = !isZoomed.value
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -129,7 +191,7 @@ const showUnavailable = ref(false)
           >
             {{ $t('majorFault.deductionBadge', { pts: totalDeduction }) }}
           </span>
-          <span class="text-[11px] text-slate-400">Chạm ảnh để phóng to</span>
+          <span class="text-[11px] text-slate-400">{{ $t('report.tapToZoom') }}</span>
         </div>
       </div>
 
@@ -318,42 +380,76 @@ const showUnavailable = ref(false)
         </div>
       </div>
 
-      <!-- Scrollable Zoom Area -->
+      <!-- Scrollable / Swipeable Zoom Area -->
       <div
-        class="flex-1 overflow-auto flex items-center justify-center p-4 relative"
+        class="flex-1 overflow-auto flex items-center justify-center p-4 relative select-none"
+        :class="isZoomed ? '' : 'touch-pan-y'"
         @click.stop
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="resetSwipe"
       >
         <img
           v-if="selectedFrame.imageUrl"
           :src="selectedFrame.imageUrl"
           :alt="$t(`phase.${selectedFrame.phase}`)"
-          class="rounded-xl transition-transform duration-200 select-none"
-          :class="isZoomed
-            ? 'max-w-none w-[170vw] sm:w-[760px] cursor-zoom-out'
-            : 'max-h-[76vh] max-w-full object-contain cursor-zoom-in'"
-          @click="isZoomed = !isZoomed"
+          draggable="false"
+          class="rounded-xl select-none"
+          :class="[
+            isSwiping ? '' : 'transition-transform duration-200',
+            isZoomed
+              ? 'max-w-none w-[170vw] sm:w-[760px] cursor-zoom-out'
+              : 'max-h-[72vh] max-w-full object-contain cursor-grab active:cursor-grabbing',
+          ]"
+          :style="!isZoomed && swipeOffsetX !== 0 ? { transform: `translateX(${swipeOffsetX}px)` } : undefined"
+          @click="onImageClick"
         >
       </div>
 
-      <!-- Bottom Prev/Next Controls -->
+      <!-- Bottom Phase Dots + Prev/Next Controls -->
       <div
-        class="flex items-center justify-between gap-3 px-4 py-3 border-t border-slate-800 bg-slate-950/80 shrink-0"
+        class="px-4 py-2.5 border-t border-slate-800 bg-slate-950/90 shrink-0 space-y-2"
         @click.stop
       >
-        <button
-          type="button"
-          class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition"
-          @click="prevFrame"
-        >
-          ‹ Pha trước
-        </button>
-        <button
-          type="button"
-          class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition"
-          @click="nextFrame"
-        >
-          Pha tiếp ›
-        </button>
+        <div class="flex items-center justify-center gap-1.5 flex-wrap">
+          <button
+            v-for="(frame, idx) in orderedFrames"
+            :key="`dot-${frame.phase}`"
+            type="button"
+            class="relative px-2 py-0.5 rounded-md text-[10px] font-mono font-bold transition"
+            :class="
+              idx === selectedIdx
+                ? 'bg-emerald-500 text-slate-950'
+                : getPhaseFaults(frame.phase).length > 0
+                  ? 'bg-rose-950/80 text-rose-300 border border-rose-500/40 hover:bg-rose-900/70'
+                  : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
+            "
+            @click="selectFrame(idx)"
+          >
+            P{{ idx + 1 }}
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition"
+            @click="prevFrame"
+          >
+            ‹ {{ $t('report.prevPhase') }}
+          </button>
+          <span v-if="!isZoomed" class="hidden sm:inline text-[11px] text-slate-500 shrink-0">
+            {{ $t('report.swipeHint') }}
+          </span>
+          <button
+            type="button"
+            class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition"
+            @click="nextFrame"
+          >
+            {{ $t('report.nextPhase') }} ›
+          </button>
+        </div>
       </div>
     </div>
   </section>

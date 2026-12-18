@@ -82,11 +82,12 @@ async function handleDelete() {
       <span>{{ new Date(report.createdAt).toLocaleString(locale === 'ja' ? 'ja-JP' : 'vi-VN') }}</span>
     </div>
 
-    <!-- Block 2: Scorecard -->
+    <!-- Block 2: Scorecard with transparent score breakdown -->
     <ReportScoreCard
       :total-score="report.totalScore"
       :grade-tier="report.gradeTier"
       :summary="activeAdvice.summary"
+      :scoring="report.scoring"
     />
 
     <!-- Block 3: 8 Phase Images with inline Major Faults & Deductions -->
