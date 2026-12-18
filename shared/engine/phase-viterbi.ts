@@ -79,9 +79,9 @@ export function decodeMonotonicPhases(
             // Strongly discourage physically impossible phase pile-ups (< minGapMs)
             timingPenalty -= 4.0 * ((minGapMs - dtMs) / minGapMs)
           }
-          if (k === 7 && dtMs > 1000) {
-            // Discourage P8 Finish from drifting onto late post-swing walking frames
-            timingPenalty -= 2.5 * ((dtMs - 1000) / 500)
+          if (k === 7 && dtMs > 850) {
+            // Strongly discourage P8 Finish from drifting onto late post-swing club-drop / walk-off frames
+            timingPenalty -= 4.5 * ((dtMs - 850) / 350)
           }
           const cand = prevDp + timingPenalty
           if (cand > bestVal) {
