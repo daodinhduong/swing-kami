@@ -64,7 +64,7 @@ export function useCameraRecorder(maxSeconds = 60) {
       const name = err?.name || ''
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         error.value =
-          'Camera bị trình duyệt chặn (NotAllowedError). Hãy bấm nút "Bật Camera" bên trên, cấp quyền Camera cho Safari/Chrome, hoặc dùng nút "Quay bằng Camera máy / Tải video".'
+          'Camera bị trình duyệt chặn (NotAllowedError). Hãy bấm nút "Bật Camera" bên trên, cấp quyền Camera cho Safari/Chrome, hoặc dùng nút "Tải video".'
       } else if (name === 'NotFoundError') {
         error.value = 'Không tìm thấy camera trên thiết bị.'
       } else {

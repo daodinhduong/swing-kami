@@ -137,11 +137,5 @@ async function handleFileUpload(event: Event) {
         <input type="file" accept="video/*" class="hidden" @change="handleFileUpload">
       </label>
     </div>
-
-    <!-- Native mobile camera fallback (works 100% even if WebRTC is blocked on self-signed HTTPS) -->
-    <label class="block w-full py-2.5 rounded-xl border border-slate-700 hover:border-emerald-500 text-xs font-medium text-slate-300 text-center cursor-pointer transition">
-      Quay bằng app Camera gốc của điện thoại (dự phòng)
-      <input type="file" accept="video/*" capture="environment" class="hidden" @change="handleFileUpload">
-    </label>
   </div>
 </template>
