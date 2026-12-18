@@ -45,8 +45,8 @@ export const CRITERIA: CriterionDefinition[] = [
   { id: '3.3_maintain_spine_angle', categoryId: 'rotation_spine', maxPoints: 9, phases: ['p6_impact'], unit: '°' },
 
   { id: '4.1_lead_arm_extension', categoryId: 'arms_tempo_impact', maxPoints: 7, phases: ['p2_takeaway', 'p3_backswing', 'p4_top'], unit: '°' },
-  { id: '4.2_impact_posture', categoryId: 'arms_tempo_impact', maxPoints: 7, phases: ['p5_downswing', 'p6_impact'], unit: '°' },
-  { id: '4.3_tempo', categoryId: 'arms_tempo_impact', maxPoints: 6, phases: ['p4_top', 'p5_downswing'], unit: ':1' },
+  { id: '4.2_impact_posture', categoryId: 'arms_tempo_impact', maxPoints: 7, phases: ['p6_impact'], unit: '°' },
+  { id: '4.3_tempo', categoryId: 'arms_tempo_impact', maxPoints: 6, phases: ['p4_top'], unit: ':1' },
 
   { id: '5.1_weight_shift_finish', categoryId: 'balance_finish', maxPoints: 8, phases: ['p8_finish'], unit: '%' },
   { id: '5.2_finish_balance', categoryId: 'balance_finish', maxPoints: 7, phases: ['p8_finish'], unit: 's' },

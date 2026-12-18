@@ -51,6 +51,21 @@ function getCriterionKey(id: string): string {
   return id.replace(/\./g, '_')
 }
 
+// Keep phase-to-criterion display clean even for older sessions saved in DB
+function getDisplayPhasesForCriterion(c: CriterionScore): SwingPhase[] {
+  if (c.id === '2.2_head_stability') return ['p4_top', 'p6_impact']
+  if (c.id === '3.3_maintain_spine_angle') return ['p6_impact']
+  if (c.id === '4.2_impact_posture') return ['p6_impact']
+  if (c.id === '4.3_tempo') return ['p4_top']
+  return c.phases
+}
+
+function formatCriterionIssue(c: CriterionScore): string {
+  const dir = getCriterionDirection(c)
+  const keyDir = dir === 'low' ? 'low' : 'high'
+  return t(`criterionIssue.${getCriterionKey(c.id)}.${keyDir}`)
+}
+
 function formatFaultLabel(fault: MajorFault): string {
   if (fault.id === 'weak_core_phase' && fault.phase) {
     return t('majorFault.weak_core_phase', { phase: t(`phaseShort.${fault.phase}`) })
@@ -96,21 +111,37 @@ const phaseDeductions = computed(() => {
   const weights = new Map<SwingPhase, number>()
   let weightSum = 0
 
+  // Fast-motion transition phases (P2/P5) have higher 1-frame Pro-pose variance than key anchor phases
+  const proPhaseWeight: Record<SwingPhase, number> = {
+    p1_address: 0.7,
+    p2_takeaway: 0.4,
+    p3_backswing: 0.55,
+    p4_top: 0.75,
+    p5_downswing: 0.4,
+    p6_impact: 0.8,
+    p7_follow_through: 0.55,
+    p8_finish: 0.75,
+  }
+
   for (const phase of activePhases) {
     const rawPro = props.phaseScores?.[phase]
     const proDeficit = typeof rawPro === 'number' ? Math.max(0, 100 - rawPro) : 0
 
     let bioDeficit = 0
     for (const c of allCriteria.value) {
-      if (c.status === 'unavailable' || !c.phases.includes(phase)) continue
-      const share = Math.max(0, c.effectiveMaxPoints - c.score) / Math.max(1, c.phases.length)
+      const displayPhases = getDisplayPhasesForCriterion(c)
+      if (c.status === 'unavailable' || !displayPhases.includes(phase)) continue
+      const share = Math.max(0, c.effectiveMaxPoints - c.score) / Math.max(1, displayPhases.length)
       bioDeficit += share
     }
 
+    const phaseFaults = faultsByPhase.value.get(phase) ?? []
+    const faultBonus = phaseFaults.reduce((sum, f) => sum + (f.id === 'weak_core_phase' ? 8 : 14), 0)
+
     const w =
-      typeof rawPro === 'number'
-        ? proDeficit * 0.6 + bioDeficit * 2.5
-        : bioDeficit
+      (typeof rawPro === 'number'
+        ? proDeficit * proPhaseWeight[phase] + bioDeficit * 2.4
+        : bioDeficit * 2.4) + faultBonus
     weights.set(phase, w)
     weightSum += w
   }
@@ -143,7 +174,7 @@ const diagnosisByPhase = computed(() => {
     const deductedPts = phaseDeductions.value.get(phase) ?? 0
 
     const measuredCriteria = allCriteria.value.filter(
-      (c) => c.phases.includes(phase) && c.status !== 'unavailable',
+      (c) => getDisplayPhasesForCriterion(c).includes(phase) && c.status !== 'unavailable',
     )
     const failedCriteria = measuredCriteria.filter((c) => c.status === 'needs_adjustment')
     const passedCriteria = measuredCriteria.filter((c) => c.status === 'pass')
@@ -438,7 +469,7 @@ const measuredCriteriaCount = computed(
                   :key="crit.id"
                   class="text-[10px] leading-snug text-amber-200/90 line-clamp-2"
                 >
-                  • {{ $t(`criterion.${getCriterionKey(crit.id)}`) }}
+                  • {{ formatCriterionIssue(crit) }}
                 </div>
               </div>
 
@@ -634,7 +665,7 @@ const measuredCriteriaCount = computed(
                 </div>
               </div>
 
-              <!-- Measured biomechanical angles in this phase -->
+              <!-- Human-friendly body-feel checks in this phase (no raw degree clutter) -->
               <div v-if="selectedDiagnosis.measuredCriteria.length > 0" class="space-y-1.5">
                 <div class="text-[11px] font-semibold text-slate-400">
                   {{ $t('phaseCoach.angleCheckTitle') }}
@@ -643,38 +674,26 @@ const measuredCriteriaCount = computed(
                   <div
                     v-for="crit in selectedDiagnosis.measuredCriteria"
                     :key="`lb-c-${crit.id}`"
-                    class="rounded-lg px-2.5 py-2 border text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1"
+                    class="rounded-lg px-2.5 py-2 border text-xs flex items-start gap-2"
                     :class="
                       crit.status === 'needs_adjustment'
-                        ? 'bg-amber-950/30 border-amber-500/35'
-                        : 'bg-slate-950/70 border-slate-800'
+                        ? 'bg-amber-950/30 border-amber-500/35 text-amber-100'
+                        : 'bg-slate-950/70 border-slate-800 text-slate-200'
                     "
                   >
-                    <div class="flex items-center gap-1.5 min-w-0">
-                      <span :class="crit.status === 'needs_adjustment' ? 'text-amber-300' : 'text-emerald-400'">
-                        {{ crit.status === 'needs_adjustment' ? '●' : '✓' }}
-                      </span>
-                      <span class="text-slate-200 font-medium">
-                        {{ $t(`criterion.${getCriterionKey(crit.id)}`) }}
-                      </span>
-                    </div>
-                    <div class="flex items-center gap-2 shrink-0 text-[11px] font-mono pl-4 sm:pl-0">
-                      <span
-                        class="font-bold"
-                        :class="crit.status === 'needs_adjustment' ? 'text-amber-300' : 'text-emerald-300'"
-                      >
-                        {{ $t('phaseCoach.measuredShort') }}: {{ crit.measuredValue }}{{ crit.targetRange.unit }}
-                      </span>
-                      <span class="text-slate-400">
-                        ({{ $t('phaseCoach.targetShort') }} {{ crit.targetRange.min }}–{{ crit.targetRange.max }}{{ crit.targetRange.unit }})
-                      </span>
-                      <span
-                        v-if="crit.status === 'needs_adjustment' && getCriterionDirection(crit) !== 'ok'"
-                        class="px-1.5 py-0.5 rounded bg-amber-500/20 text-[10px] font-sans font-semibold text-amber-200"
-                      >
-                        {{ getCriterionDirection(crit) === 'low' ? $t('phaseCoach.tooLow') : $t('phaseCoach.tooHigh') }}
-                      </span>
-                    </div>
+                    <span
+                      class="shrink-0 mt-0.5"
+                      :class="crit.status === 'needs_adjustment' ? 'text-amber-300' : 'text-emerald-400'"
+                    >
+                      {{ crit.status === 'needs_adjustment' ? '●' : '✓' }}
+                    </span>
+                    <span class="leading-snug">
+                      {{
+                        crit.status === 'needs_adjustment'
+                          ? formatCriterionIssue(crit)
+                          : $t(`criterion.${getCriterionKey(crit.id)}`)
+                      }}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -737,7 +756,7 @@ const measuredCriteriaCount = computed(
                 :key="`ok-${crit.id}`"
                 class="px-2 py-0.5 rounded-md bg-slate-900 border border-emerald-500/30 text-[11px] text-emerald-200"
               >
-                ✓ {{ $t(`criterion.${getCriterionKey(crit.id)}`) }}: {{ crit.measuredValue }}{{ crit.targetRange.unit }}
+                ✓ {{ $t(`criterion.${getCriterionKey(crit.id)}`) }}
               </span>
             </div>
           </div>

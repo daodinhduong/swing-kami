@@ -150,7 +150,7 @@
     "3_2_hip_xfactor": "Độ tách xoay giữa vai và hông",
     "3_3_maintain_spine_angle": "Giữ góc lưng ổn định khi chạm bóng",
     "4_1_lead_arm_extension": "Độ duỗi thẳng cánh tay dẫn",
-    "4_2_impact_posture": "Tư thế hông & tay lúc chạm bóng",
+    "4_2_impact_posture": "Độ mở hông trước vai khi chạm bóng",
     "4_3_tempo": "Nhịp điệu vung gậy (Lên / Xuống)",
     "5_1_weight_shift_finish": "Dồn trọng tâm chân trước khi kết thúc",
     "5_2_finish_balance": "Giữ thăng bằng sau cú đánh"
@@ -200,7 +200,7 @@
     "whyThisScore": "Tại sao pha này {score}%?",
     "proFormLabel": "Khớp dáng Pro",
     "majorFaultsTitle": "Lỗi nặng bị trừ điểm ở pha này",
-    "angleCheckTitle": "Chỉ số góc đo ở pha này",
+    "angleCheckTitle": "Điểm nhận diện ở pha này",
     "howToFixTitle": "Cách sửa ngay cho pha này",
     "goodPhaseTitle": "Pha này tư thế khá ổn",
     "goodPhaseDesc": "Các chỉ số đo được và dáng tổng thể ở pha này đang bám sát khung chuẩn Pro. Hãy tiếp tục duy trì!",
@@ -301,6 +301,64 @@
     "5_2_finish_balance": {
       "low": "Đánh mượt ở 75–80% lực và tập đứng giữ thăng bằng đẹp trên chân trước đủ 2 giây sau khi bóng bay.",
       "high": "Tiếp tục duy trì thăng bằng kết thúc vững vàng như hiện tại."
+    }
+  },
+  "criterionIssue": {
+    "1_1_spine_angle": {
+      "low": "Đứng vào bóng hơi thẳng lưng, chưa cúi nhẹ từ khớp hông",
+      "high": "Cúi lưng hơi quá sâu khi chuẩn bị"
+    },
+    "1_2_knee_flex": {
+      "low": "Đầu gối hơi đứng cứng, chưa chùng nhẹ lấy trụ",
+      "high": "Khuỵu đầu gối hơi quá sâu khi đứng vào bóng"
+    },
+    "1_3_head_neck_arms_setup": {
+      "low": "Đầu hơi ngẩng cao khi đứng vào bóng",
+      "high": "Cúi đầu gục hơi sát xuống ngực"
+    },
+    "2_1_neck_turn": {
+      "low": "Cổ hơi cứng khi vai xoay lên",
+      "high": "Xoay cổ hơi căng khi lên gậy"
+    },
+    "2_2_head_stability": {
+      "low": "Đầu giữ ổn định tốt",
+      "high": "Đầu bị lắc ngang hoặc nhấp nhô khi vung gậy"
+    },
+    "2_3_anti_early_head_lift": {
+      "low": "Giữ mắt nhìn bóng ổn định",
+      "high": "Ngẩng đầu lên sớm trước khi gậy quét qua bóng"
+    },
+    "3_1_shoulder_turn": {
+      "low": "Vai xoay chưa đủ sâu ở đỉnh cú đánh",
+      "high": "Vai xoay hơi quá đà dễ làm mất trục thân"
+    },
+    "3_2_hip_xfactor": {
+      "low": "Vai và hông xoay cùng nhau, thiếu độ xoắn tích lực",
+      "high": "Hông đứng hơi cứng so với vai khi lên đỉnh"
+    },
+    "3_3_maintain_spine_angle": {
+      "low": "Giữ góc cúi lưng ổn định",
+      "high": "Lưng bị dựng thẳng lên sớm lúc chạm bóng"
+    },
+    "4_1_lead_arm_extension": {
+      "low": "Cánh tay trước bị co gập khi đưa gậy lên",
+      "high": "Cánh tay trước hơi gồng cứng"
+    },
+    "4_2_impact_posture": {
+      "low": "Hông chưa xoay mở trước vai lúc chạm bóng (hông và vai xoay gần như cùng lúc)",
+      "high": "Hông xoay mở quá sớm khiến tay bị tụt lại phía sau"
+    },
+    "4_3_tempo": {
+      "low": "Nhịp đưa gậy lên hơi nhanh so với lúc hạ gậy",
+      "high": "Chuyển hướng ở đỉnh hơi gấp, nhịp lên–xuống chưa đều"
+    },
+    "5_1_weight_shift_finish": {
+      "low": "Trọng tâm chưa dồn hết sang chân trước khi kết thúc",
+      "high": "Trọng tâm hơi đổ lao quá mũi chân trước"
+    },
+    "5_2_finish_balance": {
+      "low": "Chưa giữ được thăng bằng vững sau khi kết thúc cú đánh",
+      "high": "Giữ thăng bằng kết thúc tốt"
     }
   },
   "history": {
