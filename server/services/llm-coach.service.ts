@@ -14,19 +14,14 @@ export interface CoachAdviceOutput {
   vi: StructuredAdvice
   ja: StructuredAdvice
   source: 'llm' | 'rule_based'
-  visualAdjustment?: number
-  visualReason?: string | null
 }
 
 const VISION_CORE_PHASES: SwingPhase[] = ['p1_address', 'p4_top', 'p6_impact', 'p8_finish']
-const MIN_VISION_ADJUSTMENT = -10
-const MAX_VISION_ADJUSTMENT = 5
 
 /**
  * Generates personalized bilingual (VI & JA) coaching advice from pre-scored JSON data
  * plus up to 4 core phase images (P1, P4, P6, P8) via Gemini Vision.
- * Returns a bounded visualAdjustment [-10..+5] when photos reveal real golf faults or form
- * nuances that 2D/3D skeleton landmarks alone cannot observe (club shaft, grip, walk-off finish).
+ * Scoring remains 100% deterministic; AI Vision is used strictly for sharper coaching advice.
  */
 export async function generateBilingualCoachAdvice(
   profile: PlayerProfileInput,
@@ -136,10 +131,7 @@ export async function generateBilingualCoachAdvice(
     'Examples of GOOD natural Vietnamese: "Khi đưa gậy lên đỉnh, gậy mới lên hơi ngắn và thân bị trượt ngang sang chân sau", "Gót chân trước nhấc sớm khỏi mặt đất làm mất trụ", "Cuối cú đánh bạn chưa giữ được tư thế kết thúc cân bằng trên chân trước mà đã hạ gậy bước đi".',
     'Examples of GOOD natural Japanese: "トップでクラブが少し浅く、上体が右足側へ流れ気味です", "フィニッシュで左足に体重を乗せてピタッと止まる形を最後まで作りましょう".',
     'Scope & safety: Respect any reported injuries (lower_back, neck_shoulder, knee): NEVER advise forced rotation that risks pain. Never guess exact yardage or ball speed.',
-    hasVision
-      ? `VISUAL SCORE AUDIT ("visualAdjustment"): Based on comparing the 4 photos against the biomechanical "totalScore", return an integer "visualAdjustment" strictly between ${MIN_VISION_ADJUSTMENT} and ${MAX_VISION_ADJUSTMENT}: use 0 if the photos match the score; use -3 to -10 if the photos clearly expose flaws the skeleton missed (e.g., -6 to -10 if P8 has no real finish / dropped club / walked away, -4 to -7 for short arm-only backswing or severe club/grip flaw); use +1 to +5 ONLY if the real club plane, posture, and finish look clearly stronger than noisy skeleton numbers. Also include a short 1-sentence English "visualReason".`
-      : 'Set "visualAdjustment" to 0 and "visualReason" to null.',
-    'Return strict JSON with keys "vi", "ja", "visualAdjustment" (integer), and "visualReason" (string or null). Each of "vi" and "ja" must contain: { "summary": string (1-2 clear, honest sentences), "strengths": string[] (1-2 real strong points, no numbers), "priorityFixes": string[] (2-3 concrete flaws in plain body/club-feel language, worst first), "drills": string[] (2 simple, actionable drills they can try on the very next ball) }.',
+    'Return strict JSON with keys "vi" and "ja". Each of "vi" and "ja" must contain: { "summary": string (1-2 clear, honest sentences), "strengths": string[] (1-2 real strong points, no numbers), "priorityFixes": string[] (2-3 concrete flaws in plain body/club-feel language, worst first), "drills": string[] (2 simple, actionable drills they can try on the very next ball) }.',
   ].join(' ')
 
   const envModel = (process.env.GEMINI_MODEL || '').trim()
@@ -222,36 +214,16 @@ export async function generateBilingualCoachAdvice(
       const parsed = JSON.parse(rawText) as {
         vi?: StructuredAdvice
         ja?: StructuredAdvice
-        visualAdjustment?: unknown
-        visualReason?: unknown
       }
       if (!parsed?.vi?.summary || !parsed?.ja?.summary) {
         console.warn(`[SwingKami LLM] ${model} missing vi/ja summary in JSON -> trying next fallback.`)
         continue
       }
 
-      let visualAdjustment = 0
-      if (hasVision && typeof parsed.visualAdjustment === 'number' && Number.isFinite(parsed.visualAdjustment)) {
-        visualAdjustment = Math.max(
-          MIN_VISION_ADJUSTMENT,
-          Math.min(MAX_VISION_ADJUSTMENT, Math.round(parsed.visualAdjustment)),
-        )
-      }
-      const visualReason =
-        typeof parsed.visualReason === 'string' && parsed.visualReason.trim()
-          ? parsed.visualReason.trim().slice(0, 240)
-          : null
-
-      if (hasVision) {
-        console.info('[SwingKami Vision Audit]', { model, visualAdjustment, visualReason })
-      }
-
       return {
         vi: parsed.vi,
         ja: parsed.ja,
         source: 'llm',
-        visualAdjustment,
-        visualReason,
       }
     } catch (err) {
       const elapsedMs = Date.now() - startedAt
@@ -264,5 +236,5 @@ export async function generateBilingualCoachAdvice(
     }
   }
 
-  return { ...fallback, source: 'rule_based', visualAdjustment: 0, visualReason: null }
+  return { ...fallback, source: 'rule_based' }
 }

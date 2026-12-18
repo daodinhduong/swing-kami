@@ -196,6 +196,113 @@
     "fullPts": "Đạt tối đa",
     "noFaults": "Không có lỗi nặng"
   },
+  "phaseCoach": {
+    "whyThisScore": "Tại sao pha này {score}%?",
+    "proFormLabel": "Khớp dáng Pro",
+    "majorFaultsTitle": "Lỗi nặng bị trừ điểm ở pha này",
+    "angleCheckTitle": "Chỉ số góc đo ở pha này",
+    "howToFixTitle": "Cách sửa ngay cho pha này",
+    "goodPhaseTitle": "Pha này tư thế khá ổn",
+    "goodPhaseDesc": "Các chỉ số đo được và dáng tổng thể ở pha này đang bám sát khung chuẩn Pro. Hãy tiếp tục duy trì!",
+    "proGapNote": "Dáng tổng thể ở pha này mới khớp {score}% so với khung chuẩn Pro (hụt {gap}%). Trọng tâm chuẩn cần đạt:",
+    "tooLow": "Thấp hơn chuẩn",
+    "tooHigh": "Cao hơn chuẩn",
+    "measuredShort": "Thực tế",
+    "targetShort": "Chuẩn",
+    "tapForFix": "Xem lý do & cách sửa ›",
+    "statusGood": "Ổn định ✓",
+    "issuesCount": "{count} điểm cần chỉnh"
+  },
+  "phaseProCue": {
+    "p1_address": "Lưng thẳng gập nhẹ từ khớp hông, gối chùng tự nhiên, hai tay thả lỏng ngay dưới vai và trọng tâm chia đều 2 chân.",
+    "p2_takeaway": "Đưa gậy ra sau bằng cách xoay đồng bộ vai–ngực–tay thành một khối, giữ đầu yên và không giật cổ tay sớm.",
+    "p3_backswing": "Tiếp tục xoay vai quanh trục cột sống, giữ tay trước thẳng tự nhiên và hông xoay gọn không trượt ngang.",
+    "p4_top": "Vai xoay sâu (lưng hướng về mục tiêu), giữ nguyên góc cúi lưng ban đầu, tay trước duỗi thẳng và trụ chắc trên lòng bàn chân sau.",
+    "p5_downswing": "Khởi phát từ phần dưới: chuyển nhẹ hông về mục tiêu rồi xoay mở hông trước, để tay và gậy rơi tự nhiên theo sau.",
+    "p6_impact": "Hông đã mở hướng về mục tiêu trong khi ngực và đầu giữ phía sau bóng, giữ nguyên góc cúi lưng và dồn trọng tâm sang chân trước.",
+    "p7_follow_through": "Hai cánh tay duỗi thẳng về phía mục tiêu sau khi chạm bóng, thân người xoay tiếp tự nhiên không co rút khuỷu tay.",
+    "p8_finish": "Dồn 85%+ trọng tâm lên chân trước, ngực và rốn xoay hẳn về mục tiêu, gót chân sau nhấc thẳng và giữ thăng bằng vững 1–2 giây."
+  },
+  "majorFaultFix": {
+    "early_extension": "Giữ cảm giác mông chạm vào một bức tường tưởng tượng phía sau cho tới tận khi chạm bóng, không đẩy hông về phía bóng.",
+    "early_head_lift": "Giữ mắt nhìn vào vị trí bóng thêm nửa giây sau khi đầu gậy quét qua, chỉ ngẩng đầu khi vai sau xoay đẩy cằm lên.",
+    "head_sway": "Tập xoay ngực quanh trục sống lưng cố định thay vì nghiêng người sang hai bên; nhờ bạn hoặc soi gương giữ đầu trong khung cố định.",
+    "arms_first_sequence": "Ở đỉnh cú đánh, hãy cảm nhận chân trước đạp nhẹ xuống đất và hông xoay trước 1 nhịp rồi mới thả hai tay xuống.",
+    "over_the_top": "Khi bắt đầu hạ gậy, giữ khuỷu tay sau hạ sát hông phải (hoặc hông sau) để gậy đi từ trong ra bóng thay vì bổ từ trên vai xuống.",
+    "finish_loss_balance": "Tập đánh 70% lực và giữ tư thế kết thúc đứng vững trên chân trước đếm đủ 2 giây rồi mới hạ gậy xuống.",
+    "weak_core_phase": "Tập chậm (slow-motion) dừng lại 2 giây ở đúng nhịp này trước gương để chỉnh lại tư thế khớp với ảnh chuẩn.",
+    "ball_distance_far": "Bước lại gần bóng thêm 2–3cm để hai cánh tay thả rơi thẳng tự nhiên từ vai, không phải vươn người với tới bóng.",
+    "ball_distance_close": "Lùi xa bóng thêm 2–3cm để khoảng cách từ cán gậy đến đùi rộng khoảng 1 bàn tay, tạo không gian vung tay thoải mái.",
+    "stance_too_narrow": "Mở rộng hai chân bằng vai (hoặc nhỉnh hơn vai với gậy dài) để tạo chân đế vững khi xoay người.",
+    "stance_too_wide": "Thu hẹp thế đứng lại ngang vai để hông xoay tự do và dễ chuyển trọng tâm sang chân trước hơn.",
+    "backswing_sway": "Giữ áp lực nằm ở má trong bàn chân sau khi đưa gậy lên, xoay hông sau ra phía sau thay vì đẩy ngang sang bên.",
+    "trail_knee_lock": "Giữ đầu gối chân sau hơi chùng nhẹ xuyên suốt lúc đưa gậy lên để giữ trục lưng và tích lực tốt.",
+    "reverse_pivot": "Khi đưa gậy lên đỉnh, xoay ngực hướng về phía chân sau để trọng tâm chuyển nhẹ sang chân sau thay vì đổ ngược về chân trước.",
+    "flying_elbow": "Kẹp một chiếc khăn nhỏ dưới nách tay sau khi tập vung để giữ khuỷu tay sau hướng xuống đất ở đỉnh cú đánh.",
+    "downswing_hip_slide": "Chuyển nhẹ trọng tâm sang chân trước rồi lập tức xoay hông mở ra phía sau, tránh đẩy hông trượt quá xa vượt mũi chân trước.",
+    "impact_hang_back": "Cảm giác đạp gót chân trước xuống đất và đẩy trọng tâm về chân trước ngay khi bắt đầu hạ gậy để đánh xuống bóng chắc chắn.",
+    "chicken_wing": "Giữ hai cánh tay duỗi thẳng tạo hình chữ V hướng về mục tiêu sau khi chạm bóng thay vì co khuỷu tay trước lại.",
+    "incomplete_finish_turn": "Xoay tiếp hông và ngực cho tới khi mặt trước cơ thể hướng thẳng về mục tiêu, gót chân sau nhấc cao thẳng đứng.",
+    "reverse_c_finish": "Dồn hẳn trọng tâm sang chân trước để cột sống dựng thẳng tự nhiên ở tư thế kết thúc, không ngửa lưng ra sau để tránh đau lưng."
+  },
+  "criterionFix": {
+    "1_1_spine_angle": {
+      "low": "Gập người từ khớp hông sâu thêm một chút (giữ lưng thẳng, đẩy nhẹ mông ra sau) thay vì đứng quá thẳng.",
+      "high": "Nâng nhẹ thân trên bớt cúi gập để vai xoay thoải mái hơn và tránh đè lực vào lưng dưới."
+    },
+    "1_2_knee_flex": {
+      "low": "Chùng nhẹ hai đầu gối giống tư thế sẵn sàng bắt bóng để hạ trọng tâm và giữ trụ vững.",
+      "high": "Đứng thẳng gối lên một chút (chỉ hơi mềm gối, không ngồi xổm) để hông xoay linh hoạt hơn."
+    },
+    "1_3_head_neck_arms_setup": {
+      "low": "Hơi hạ cằm nhìn xuống bóng thoải mái, thả lỏng vai và cổ.",
+      "high": "Ngẩng nhẹ cằm lên một chút để vai trước có khoảng trống xoay dưới cằm mà không đụng cổ."
+    },
+    "2_1_neck_turn": {
+      "low": "Giữ đầu nhìn bóng ổn định khi vai xoay sâu hơn để tạo độ xoắn tự nhiên.",
+      "high": "Thả lỏng cổ và cho phép đầu xoay nhẹ theo hướng bóng nếu cảm thấy căng cổ."
+    },
+    "2_2_head_stability": {
+      "low": "Tiếp tục duy trì độ ổn định đầu hiện tại.",
+      "high": "Giữ đầu nằm trong một khung cố định khi xoay vai, tránh lắc ngang hoặc nhấp nhô lên xuống."
+    },
+    "2_3_anti_early_head_lift": {
+      "low": "Tiếp tục giữ mắt trên bóng ổn định.",
+      "high": "Giữ ánh mắt nhìn vào điểm bóng thêm nửa giây khi gậy chạm bóng, không vội ngẩng nhìn bóng bay."
+    },
+    "3_1_shoulder_turn": {
+      "low": "Xoay vai sâu thêm ở đỉnh cú đánh (cảm giác lưng quay về phía mục tiêu) thay vì chỉ nhấc tay lên.",
+      "high": "Thu gọn biên độ xoay vai vừa phải để giữ trục cột sống và kiểm soát mặt gậy ổn định hơn."
+    },
+    "3_2_hip_xfactor": {
+      "low": "Giữ hông xoay gọn hơn vai một chút khi lên gậy để tạo độ xoắn tích lực giữa thân trên và thân dưới.",
+      "high": "Cho phép hông xoay theo vai tự nhiên hơn để tránh căng cứng lưng dưới."
+    },
+    "3_3_maintain_spine_angle": {
+      "low": "Tiếp tục giữ góc cúi lưng ổn định.",
+      "high": "Giữ nguyên độ cúi thân trên xuyên suốt lúc chạm bóng, tránh đứng thẳng lưng sớm (early extension)."
+    },
+    "4_1_lead_arm_extension": {
+      "low": "Giữ cánh tay trước duỗi thẳng tự nhiên (không gồng cứng) từ lúc mở gậy tới đỉnh để tạo vòng cung đánh rộng và ổn định.",
+      "high": "Thả lỏng nhẹ khuỷu tay trước để tránh gồng cứng cổ tay."
+    },
+    "4_2_impact_posture": {
+      "low": "Xoay mở hông về phía mục tiêu sớm hơn vai một nhịp khi chạm bóng để tạo lực nén vào bóng.",
+      "high": "Đồng bộ lại nhịp hạ tay theo hông để tay không bị kẹt phía sau khi hông mở quá sớm."
+    },
+    "4_3_tempo": {
+      "low": "Đưa gậy lên chậm rãi, có nhịp hơn một chút (nhịp 3:1 — lên từ tốn, xuống dứt khoát).",
+      "high": "Giảm vội vã khi chuyển hướng ở đỉnh, giữ nhịp lên và xuống mượt mà đều đặn."
+    },
+    "5_1_weight_shift_finish": {
+      "low": "Chuyển dứt khoát trọng tâm sang chân trước khi hạ gậy và kết thúc, nhấc hẳn gót chân sau lên.",
+      "high": "Giữ trọng tâm cân bằng trên lòng bàn chân trước, không đổ lao người quá mũi chân."
+    },
+    "5_2_finish_balance": {
+      "low": "Đánh mượt ở 75–80% lực và tập đứng giữ thăng bằng đẹp trên chân trước đủ 2 giây sau khi bóng bay.",
+      "high": "Tiếp tục duy trì thăng bằng kết thúc vững vàng như hiện tại."
+    }
+  },
   "history": {
     "title": "Lịch sử đánh giá",
     "subtitle": "Theo dõi tiến bộ điểm số và xem lại từng cú swing đã chấm.",

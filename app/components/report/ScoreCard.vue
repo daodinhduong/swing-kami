@@ -10,6 +10,10 @@ const props = defineProps<{
   scoring?: ScoringResult
 }>()
 
+const emit = defineEmits<{
+  (e: 'select-phase', phase: SwingPhase): void
+}>()
+
 const showDetails = ref(false)
 
 const tierStyle = computed(() => {
@@ -297,10 +301,12 @@ const breakdown = computed(() => {
             </span>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div
+            <button
               v-for="item in breakdown.weakPhases"
               :key="item.phase"
-              class="rounded-lg bg-slate-900 border border-slate-800 px-2.5 py-2 space-y-1"
+              type="button"
+              class="rounded-lg bg-slate-900 hover:bg-slate-800/90 border border-slate-800 hover:border-emerald-500/50 px-2.5 py-2 space-y-1 text-left transition cursor-pointer"
+              @click="emit('select-phase', item.phase)"
             >
               <div class="flex items-center justify-between gap-1 text-[11px]">
                 <span class="text-slate-200 font-medium truncate">{{ $t(`phaseShort.${item.phase}`) }}</span>
@@ -313,7 +319,10 @@ const breakdown = computed(() => {
                   :style="{ width: `${Math.min(100, item.score)}%` }"
                 />
               </div>
-            </div>
+              <div class="text-[9px] text-emerald-400/90">
+                {{ $t('phaseCoach.tapForFix') }}
+              </div>
+            </button>
           </div>
         </div>
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { SWING_PHASES } from '../../../shared/types/pose'
 import type { PhaseFrameData, SwingPhase } from '../../../shared/types/pose'
-import type { CategoryScore, MajorFault } from '../../../shared/types/scoring'
+import type { CategoryScore, CriterionScore, MajorFault } from '../../../shared/types/scoring'
 
 const props = defineProps<{
   frames: PhaseFrameData[]
@@ -14,12 +14,16 @@ const props = defineProps<{
   hideAngleTable?: boolean
 }>()
 
+const { t } = useI18n()
+
 const orderedFrames = computed(() =>
   [...props.frames].sort((a, b) => {
     const idxDiff = SWING_PHASES.indexOf(a.phase) - SWING_PHASES.indexOf(b.phase)
     return idxDiff !== 0 ? idxDiff : a.timestampMs - b.timestampMs
   }),
 )
+
+const allCriteria = computed(() => props.categories.flatMap((c) => c.criteria))
 
 const faultsByPhase = computed(() => {
   const map = new Map<SwingPhase, MajorFault[]>()
@@ -36,12 +40,112 @@ const unassignedFaults = computed(() =>
   (props.majorFaults ?? []).filter((f) => !f.phase),
 )
 
-function getPhaseFaults(phase: SwingPhase): MajorFault[] {
-  return faultsByPhase.value.get(phase) ?? []
+function getCriterionDirection(c: CriterionScore): 'low' | 'high' | 'ok' {
+  if (c.measuredValue === null) return 'ok'
+  if (c.measuredValue < c.targetRange.min) return 'low'
+  if (c.measuredValue > c.targetRange.max) return 'high'
+  return 'ok'
 }
 
-function getPhasePenalty(phase: SwingPhase): number {
-  return getPhaseFaults(phase).reduce((sum, f) => sum + f.penalty, 0)
+function getCriterionKey(id: string): string {
+  return id.replace(/\./g, '_')
+}
+
+function formatFaultLabel(fault: MajorFault): string {
+  if (fault.id === 'weak_core_phase' && fault.phase) {
+    return t('majorFault.weak_core_phase', { phase: t(`phaseShort.${fault.phase}`) })
+  }
+  return t(`majorFault.${fault.id}`)
+}
+
+interface PhaseDiagnosis {
+  phase: SwingPhase
+  phaseScore: number | null
+  faults: MajorFault[]
+  penalty: number
+  measuredCriteria: CriterionScore[]
+  failedCriteria: CriterionScore[]
+  passedCriteria: CriterionScore[]
+  isLowProForm: boolean
+  hasIssues: boolean
+  issueCount: number
+  fixes: string[]
+}
+
+const diagnosisByPhase = computed(() => {
+  const map = new Map<SwingPhase, PhaseDiagnosis>()
+  for (const phase of SWING_PHASES) {
+    const faults = faultsByPhase.value.get(phase) ?? []
+    const penalty = faults.reduce((sum, f) => sum + f.penalty, 0)
+    const rawScore = props.phaseScores?.[phase]
+    const phaseScore = typeof rawScore === 'number' ? rawScore : null
+
+    const measuredCriteria = allCriteria.value.filter(
+      (c) => c.phases.includes(phase) && c.status !== 'unavailable',
+    )
+    const failedCriteria = measuredCriteria.filter((c) => c.status === 'needs_adjustment')
+    const passedCriteria = measuredCriteria.filter((c) => c.status === 'pass')
+    const isLowProForm = phaseScore !== null && phaseScore < 75
+
+    // Build deduplicated actionable fix tips for this specific phase
+    const fixSet = new Set<string>()
+    for (const fault of faults) {
+      if (fault.id === 'weak_core_phase') {
+        fixSet.add(t(`phaseProCue.${phase}`))
+      } else {
+        fixSet.add(t(`majorFaultFix.${fault.id}`))
+      }
+    }
+    for (const crit of failedCriteria) {
+      const dir = getCriterionDirection(crit)
+      const fixDir = dir === 'low' ? 'low' : 'high'
+      fixSet.add(t(`criterionFix.${getCriterionKey(crit.id)}.${fixDir}`))
+    }
+    if (isLowProForm && fixSet.size === 0) {
+      fixSet.add(t(`phaseProCue.${phase}`))
+    }
+
+    const hasIssues = faults.length > 0 || failedCriteria.length > 0 || isLowProForm
+    const issueCount =
+      faults.length +
+      failedCriteria.length +
+      (faults.length === 0 && failedCriteria.length === 0 && isLowProForm ? 1 : 0)
+
+    map.set(phase, {
+      phase,
+      phaseScore,
+      faults,
+      penalty,
+      measuredCriteria,
+      failedCriteria,
+      passedCriteria,
+      isLowProForm,
+      hasIssues,
+      issueCount,
+      fixes: Array.from(fixSet).slice(0, 4),
+    })
+  }
+  return map
+})
+
+function getDiagnosis(phase: SwingPhase): PhaseDiagnosis {
+  return diagnosisByPhase.value.get(phase)!
+}
+
+function scoreBadgeClass(score: number): string {
+  if (score >= 75) return 'bg-emerald-950/85 text-emerald-300 border-emerald-500/40'
+  if (score >= 55) return 'bg-amber-950/85 text-amber-300 border-amber-500/40'
+  return 'bg-rose-950/90 text-rose-300 border-rose-500/45'
+}
+
+function cardBorderClass(diag: PhaseDiagnosis): string {
+  if (diag.faults.length > 0 || (diag.phaseScore !== null && diag.phaseScore < 55)) {
+    return 'bg-rose-950/20 border-rose-500/55 hover:border-rose-400'
+  }
+  if (diag.hasIssues) {
+    return 'bg-amber-950/15 border-amber-500/45 hover:border-amber-400'
+  }
+  return 'bg-slate-950 border-slate-800 hover:border-emerald-500/60'
 }
 
 const selectedIdx = ref<number | null>(null)
@@ -57,6 +161,9 @@ const suppressClickAfterSwipe = ref(false)
 const selectedFrame = computed(() =>
   selectedIdx.value !== null ? orderedFrames.value[selectedIdx.value] ?? null : null,
 )
+const selectedDiagnosis = computed(() =>
+  selectedFrame.value ? getDiagnosis(selectedFrame.value.phase) : null,
+)
 
 function resetSwipe() {
   swipeOffsetX.value = 0
@@ -68,6 +175,13 @@ function openLightbox(idx: number) {
   isZoomed.value = false
   resetSwipe()
 }
+
+function openByPhase(phase: SwingPhase) {
+  const idx = orderedFrames.value.findIndex((f) => f.phase === phase)
+  if (idx !== -1) openLightbox(idx)
+}
+
+defineExpose({ openByPhase })
 
 function closeLightbox() {
   selectedIdx.value = null
@@ -150,27 +264,17 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
 })
 
-const allCriteria = computed(() => props.categories.flatMap((c) => c.criteria))
-const measuredCriteria = computed(() =>
-  allCriteria.value
-    .filter((c) => c.status !== 'unavailable')
-    .sort((a, b) => {
-      if (a.status === b.status) return 0
-      return a.status === 'needs_adjustment' ? -1 : 1
-    }),
+const measuredCriteriaCount = computed(
+  () => allCriteria.value.filter((c) => c.status !== 'unavailable').length,
 )
-const unavailableCriteria = computed(() =>
-  allCriteria.value.filter((c) => c.status === 'unavailable'),
-)
-const showUnavailable = ref(false)
 </script>
 
 <template>
-  <section class="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-5">
+  <section class="rounded-2xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4">
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          <h2 class="text-sm font-semibold text-slate-200 truncate">{{ $t('report.eightPhases') }}</h2>
+          <h2 class="text-sm font-semibold text-slate-100 truncate">{{ $t('report.eightPhases') }}</h2>
           <span
             v-if="detectorSource"
             class="shrink-0 px-2 py-0.5 rounded text-[10px] font-semibold border"
@@ -178,7 +282,7 @@ const showUnavailable = ref(false)
               ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
               : 'bg-slate-800 border-slate-700 text-slate-400'"
           >
-            {{ detectorSource === 'ml_onnx' ? 'ML ONNX' : 'Kinematic Rule' }}
+            {{ detectorSource === 'ml_onnx' ? 'ML ONNX' : 'Kinematic' }}
             <template v-if="detectorSource === 'ml_onnx' && detectorConfidence != null">
               · {{ Math.round(detectorConfidence * 100) }}%
             </template>
@@ -191,21 +295,18 @@ const showUnavailable = ref(false)
           >
             {{ $t('majorFault.deductionBadge', { pts: totalDeduction }) }}
           </span>
-          <span class="text-[11px] text-slate-400">{{ $t('report.tapToZoom') }}</span>
+          <span class="text-[11px] text-slate-400 hidden sm:inline">{{ $t('report.tapToZoom') }}</span>
         </div>
       </div>
 
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-start">
+      <!-- Unified 8-Phase Cards: Photo + % Pro Form + Faults + Angle Issues + Tap for Fix -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-stretch">
         <button
           v-for="(frame, idx) in orderedFrames"
           :key="frame.phase"
           type="button"
-          class="group rounded-xl border overflow-hidden text-left transition cursor-zoom-in flex flex-col h-full"
-          :class="
-            getPhaseFaults(frame.phase).length > 0
-              ? 'bg-rose-950/25 border-rose-500/60 hover:border-rose-400'
-              : 'bg-slate-950 border-slate-800 hover:border-emerald-500/60'
-          "
+          class="group rounded-xl border overflow-hidden text-left transition cursor-pointer flex flex-col"
+          :class="cardBorderClass(getDiagnosis(frame.phase))"
           @click="openLightbox(idx)"
         >
           <div class="relative overflow-hidden bg-black">
@@ -219,64 +320,94 @@ const showUnavailable = ref(false)
               {{ frame.phase }}
             </div>
 
-            <!-- Deduction badge directly on the phase photo when faults exist -->
-            <span
-              v-if="getPhasePenalty(frame.phase) > 0"
-              class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-rose-600/95 text-white text-[10px] font-bold font-mono shadow-sm"
-            >
-              {{ $t('majorFault.deductionBadge', { pts: getPhasePenalty(frame.phase) }) }}
-            </span>
-            <span
-              v-else-if="phaseScores?.[frame.phase] != null"
-              class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono backdrop-blur-sm"
-              :class="
-                (phaseScores[frame.phase] ?? 0) >= 75
-                  ? 'bg-emerald-950/85 text-emerald-300 border border-emerald-500/35'
-                  : (phaseScores[frame.phase] ?? 0) >= 55
-                    ? 'bg-slate-900/85 text-sky-300 border border-sky-500/30'
-                    : 'bg-amber-950/85 text-amber-300 border border-amber-500/35'
-              "
-            >
-              {{ phaseScores[frame.phase] }}%
+            <!-- Top-left phase index -->
+            <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-slate-950/80 text-[10px] font-mono font-bold text-slate-200">
+              P{{ idx + 1 }}
             </span>
 
+            <!-- Top-right: BOTH Pro % score AND fault deduction badge when present -->
+            <div class="absolute top-1.5 right-1.5 flex items-center gap-1">
+              <span
+                v-if="getDiagnosis(frame.phase).phaseScore !== null"
+                class="px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono border backdrop-blur-sm"
+                :class="scoreBadgeClass(getDiagnosis(frame.phase).phaseScore!)"
+              >
+                {{ getDiagnosis(frame.phase).phaseScore }}%
+              </span>
+              <span
+                v-if="getDiagnosis(frame.phase).penalty > 0"
+                class="px-1.5 py-0.5 rounded-md bg-rose-600/95 text-white text-[10px] font-bold font-mono shadow-sm"
+              >
+                {{ $t('majorFault.deductionBadge', { pts: getDiagnosis(frame.phase).penalty }) }}
+              </span>
+            </div>
+
             <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-950/75 text-[10px] text-slate-200">
-              🔍
+              {{ (frame.timestampMs / 1000).toFixed(2) }}s
             </span>
           </div>
 
-          <div class="px-2 py-1.5 space-y-1 flex-1 flex flex-col">
-            <div class="flex items-center justify-between gap-1">
-              <div
-                class="text-[11px] font-semibold truncate"
-                :class="getPhaseFaults(frame.phase).length > 0 ? 'text-rose-200' : 'text-slate-200'"
-              >
-                {{ $t(`phase.${frame.phase}`) }}
+          <div class="px-2.5 py-2 space-y-1.5 flex-1 flex flex-col justify-between">
+            <div class="space-y-1">
+              <div class="text-[11px] font-semibold text-slate-100 truncate">
+                {{ $t(`phaseShort.${frame.phase}`) }}
               </div>
-              <div class="text-[10px] font-mono text-emerald-400 shrink-0">
-                {{ (frame.timestampMs / 1000).toFixed(2) }}s
+
+              <!-- Compact reason summary right under photo -->
+              <div v-if="getDiagnosis(frame.phase).faults.length > 0" class="space-y-0.5">
+                <div
+                  v-for="fault in getDiagnosis(frame.phase).faults.slice(0, 2)"
+                  :key="`${fault.id}-${fault.phase ?? ''}`"
+                  class="flex items-start justify-between gap-1 text-[10px] leading-snug text-rose-200/95"
+                >
+                  <span class="line-clamp-2">• {{ formatFaultLabel(fault) }}</span>
+                  <span class="shrink-0 font-mono font-bold text-rose-400">-{{ fault.penalty }}</span>
+                </div>
+              </div>
+
+              <div
+                v-if="getDiagnosis(frame.phase).failedCriteria.length > 0"
+                class="space-y-0.5"
+              >
+                <div
+                  v-for="crit in getDiagnosis(frame.phase).failedCriteria.slice(0, getDiagnosis(frame.phase).faults.length > 0 ? 1 : 2)"
+                  :key="crit.id"
+                  class="text-[10px] leading-snug text-amber-200/90 line-clamp-2"
+                >
+                  • {{ $t(`criterion.${getCriterionKey(crit.id)}`) }}
+                </div>
+              </div>
+
+              <div
+                v-if="
+                  getDiagnosis(frame.phase).faults.length === 0 &&
+                  getDiagnosis(frame.phase).failedCriteria.length === 0 &&
+                  getDiagnosis(frame.phase).isLowProForm
+                "
+                class="text-[10px] leading-snug text-amber-200/85"
+              >
+                • {{ $t('phaseCoach.proFormLabel') }}: {{ getDiagnosis(frame.phase).phaseScore }}%
               </div>
             </div>
 
-            <!-- Inline faults & point deductions for this phase -->
-            <div v-if="getPhaseFaults(frame.phase).length > 0" class="space-y-1 pt-0.5 border-t border-rose-500/25">
-              <div
-                v-for="fault in getPhaseFaults(frame.phase)"
-                :key="`${fault.id}-${fault.phase ?? ''}`"
-                class="flex items-start justify-between gap-1.5 text-[10px] leading-snug"
-              >
-                <span class="text-rose-200/95">
-                  •
-                  {{
-                    fault.id === 'weak_core_phase' && fault.phase
-                      ? $t('majorFault.weak_core_phase', { phase: $t(`phaseShort.${fault.phase}`) })
-                      : $t(`majorFault.${fault.id}`)
-                  }}
-                </span>
-                <span class="shrink-0 font-mono font-bold text-rose-400">
-                  -{{ fault.penalty }}
-                </span>
-              </div>
+            <!-- Footer CTA -->
+            <div
+              class="pt-1 border-t border-slate-800/70 text-[10px] font-medium flex items-center justify-between"
+              :class="
+                getDiagnosis(frame.phase).hasIssues
+                  ? getDiagnosis(frame.phase).faults.length > 0
+                    ? 'text-rose-300'
+                    : 'text-amber-300'
+                  : 'text-emerald-400'
+              "
+            >
+              <span>
+                {{
+                  getDiagnosis(frame.phase).hasIssues
+                    ? $t('phaseCoach.tapForFix')
+                    : $t('phaseCoach.statusGood')
+                }}
+              </span>
             </div>
           </div>
         </button>
@@ -285,17 +416,22 @@ const showUnavailable = ref(false)
       <!-- Fallback for any fault without a specific phase -->
       <div
         v-if="unassignedFaults.length > 0"
-        class="rounded-xl bg-rose-950/35 border border-rose-500/35 p-3 space-y-1.5"
+        class="rounded-xl bg-rose-950/35 border border-rose-500/35 p-3 space-y-2"
       >
         <div
           v-for="fault in unassignedFaults"
           :key="fault.id"
-          class="flex items-center justify-between gap-2 text-xs"
+          class="space-y-0.5"
         >
-          <span class="text-rose-100">{{ $t(`majorFault.${fault.id}`) }}</span>
-          <span class="font-mono font-bold text-rose-400">
-            {{ $t('majorFault.deductionBadge', { pts: fault.penalty }) }}
-          </span>
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <span class="text-rose-100 font-medium">• {{ $t(`majorFault.${fault.id}`) }}</span>
+            <span class="font-mono font-bold text-rose-400">
+              {{ $t('majorFault.deductionBadge', { pts: fault.penalty }) }}
+            </span>
+          </div>
+          <p class="text-[11px] text-emerald-300/90 pl-3">
+            → {{ $t(`majorFaultFix.${fault.id}`) }}
+          </p>
         </div>
       </div>
     </div>
@@ -306,38 +442,53 @@ const showUnavailable = ref(false)
           {{ $t('report.angleTable') }}
         </h3>
         <span class="text-[11px] font-mono text-slate-500">
-          {{ measuredCriteria.length }} / {{ allCriteria.length }}
+          {{ measuredCriteriaCount }} / {{ allCriteria.length }}
         </span>
       </div>
       <ReportAngleTable :categories="categories" />
     </div>
 
-    <!-- Full-screen Interactive Zoom Lightbox -->
+    <!-- Full-screen Interactive Swipeable Lightbox with Per-Phase Diagnosis & Fixes -->
     <div
-      v-if="selectedFrame && selectedIdx !== null"
+      v-if="selectedFrame && selectedIdx !== null && selectedDiagnosis"
       class="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-sm flex flex-col"
       @click="closeLightbox"
     >
       <!-- Top Bar -->
       <div
-        class="flex items-center justify-between px-4 py-3 border-b border-slate-800 bg-slate-950/80 shrink-0"
+        class="flex items-center justify-between px-4 py-2.5 border-b border-slate-800 bg-slate-950/90 shrink-0"
         @click.stop
       >
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-xs font-mono font-bold">
-            {{ selectedIdx + 1 }} / {{ orderedFrames.length }}
+          <span class="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-xs font-mono font-bold shrink-0">
+            P{{ selectedIdx + 1 }} / {{ orderedFrames.length }}
           </span>
           <div class="truncate">
             <div class="text-sm font-semibold text-white truncate">
               {{ $t(`phase.${selectedFrame.phase}`) }}
             </div>
-            <div class="text-[11px] font-mono text-emerald-400">
-              {{ (selectedFrame.timestampMs / 1000).toFixed(2) }}s
+            <div class="flex items-center gap-2 text-[11px]">
+              <span class="font-mono text-emerald-400">
+                {{ (selectedFrame.timestampMs / 1000).toFixed(2) }}s
+              </span>
+              <span
+                v-if="selectedDiagnosis.phaseScore !== null"
+                class="px-1.5 py-0.2 rounded font-mono font-bold border text-[10px]"
+                :class="scoreBadgeClass(selectedDiagnosis.phaseScore)"
+              >
+                {{ $t('phaseCoach.proFormLabel') }}: {{ selectedDiagnosis.phaseScore }}%
+              </span>
+              <span
+                v-if="selectedDiagnosis.penalty > 0"
+                class="px-1.5 py-0.2 rounded bg-rose-600/90 text-white font-mono font-bold text-[10px]"
+              >
+                {{ $t('majorFault.deductionBadge', { pts: selectedDiagnosis.penalty }) }}
+              </span>
             </div>
           </div>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200"
@@ -355,56 +506,184 @@ const showUnavailable = ref(false)
         </div>
       </div>
 
-      <!-- Fault banner inside Lightbox when the zoomed phase has deductions -->
+      <!-- Main Body: Image + Per-Phase Coaching Card -->
       <div
-        v-if="getPhaseFaults(selectedFrame.phase).length > 0"
-        class="px-4 py-2.5 border-b border-rose-500/30 bg-rose-950/50 shrink-0 space-y-1"
+        class="flex-1 overflow-y-auto flex flex-col"
         @click.stop
       >
+        <!-- Swipeable Image Stage -->
         <div
-          v-for="fault in getPhaseFaults(selectedFrame.phase)"
-          :key="`lb-${fault.id}-${fault.phase ?? ''}`"
-          class="flex items-center justify-between gap-2 text-xs"
+          class="flex items-center justify-center px-3 py-3 relative select-none shrink-0"
+          :class="isZoomed ? 'overflow-auto flex-1' : 'touch-pan-y bg-black/50'"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerup="onPointerUp"
+          @pointercancel="resetSwipe"
         >
-          <span class="text-rose-100 font-medium">
-            ⚠️
-            {{
-              fault.id === 'weak_core_phase' && fault.phase
-                ? $t('majorFault.weak_core_phase', { phase: $t(`phaseShort.${fault.phase}`) })
-                : $t(`majorFault.${fault.id}`)
-            }}
-          </span>
-          <span class="shrink-0 px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 font-mono text-[11px] font-bold text-rose-300">
-            {{ $t('majorFault.deductionBadge', { pts: fault.penalty }) }}
-          </span>
+          <img
+            v-if="selectedFrame.imageUrl"
+            :src="selectedFrame.imageUrl"
+            :alt="$t(`phase.${selectedFrame.phase}`)"
+            draggable="false"
+            class="rounded-xl select-none"
+            :class="[
+              isSwiping ? '' : 'transition-transform duration-200',
+              isZoomed
+                ? 'max-w-none w-[170vw] sm:w-[760px] cursor-zoom-out'
+                : 'max-h-[42vh] sm:max-h-[46vh] max-w-full object-contain cursor-grab active:cursor-grabbing',
+            ]"
+            :style="!isZoomed && swipeOffsetX !== 0 ? { transform: `translateX(${swipeOffsetX}px)` } : undefined"
+            @click="onImageClick"
+          >
         </div>
-      </div>
 
-      <!-- Scrollable / Swipeable Zoom Area -->
-      <div
-        class="flex-1 overflow-auto flex items-center justify-center p-4 relative select-none"
-        :class="isZoomed ? '' : 'touch-pan-y'"
-        @click.stop
-        @pointerdown="onPointerDown"
-        @pointermove="onPointerMove"
-        @pointerup="onPointerUp"
-        @pointercancel="resetSwipe"
-      >
-        <img
-          v-if="selectedFrame.imageUrl"
-          :src="selectedFrame.imageUrl"
-          :alt="$t(`phase.${selectedFrame.phase}`)"
-          draggable="false"
-          class="rounded-xl select-none"
-          :class="[
-            isSwiping ? '' : 'transition-transform duration-200',
-            isZoomed
-              ? 'max-w-none w-[170vw] sm:w-[760px] cursor-zoom-out'
-              : 'max-h-[72vh] max-w-full object-contain cursor-grab active:cursor-grabbing',
-          ]"
-          :style="!isZoomed && swipeOffsetX !== 0 ? { transform: `translateX(${swipeOffsetX}px)` } : undefined"
-          @click="onImageClick"
+        <!-- Per-Phase Detailed Diagnosis & Actionable Fix Panel (hidden when zoomed 2x for unobstructed inspection) -->
+        <div
+          v-if="!isZoomed"
+          class="px-4 py-3.5 space-y-3 max-w-2xl w-full mx-auto"
         >
+          <!-- Case A: Phase has issues -> explain WHY + HOW TO FIX -->
+          <template v-if="selectedDiagnosis.hasIssues">
+            <!-- Section 1: WHY this phase lost points -->
+            <div class="rounded-xl bg-slate-900 border border-slate-800 p-3.5 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-xs font-bold text-white">
+                  {{
+                    selectedDiagnosis.phaseScore !== null
+                      ? $t('phaseCoach.whyThisScore', { score: selectedDiagnosis.phaseScore })
+                      : $t('phaseCoach.majorFaultsTitle')
+                  }}
+                </h3>
+                <span
+                  v-if="selectedDiagnosis.penalty > 0"
+                  class="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-[11px] font-mono font-bold text-rose-300"
+                >
+                  {{ $t('majorFault.deductionBadge', { pts: selectedDiagnosis.penalty }) }}
+                </span>
+              </div>
+
+              <!-- Major faults in this phase -->
+              <div v-if="selectedDiagnosis.faults.length > 0" class="space-y-1.5">
+                <div
+                  v-for="fault in selectedDiagnosis.faults"
+                  :key="`lb-f-${fault.id}-${fault.phase ?? ''}`"
+                  class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-rose-950/55 border border-rose-500/35 text-xs"
+                >
+                  <span class="text-rose-100 font-medium">⚠️ {{ formatFaultLabel(fault) }}</span>
+                  <span class="shrink-0 font-mono font-bold text-rose-300">
+                    {{ $t('majorFault.deductionBadge', { pts: fault.penalty }) }}
+                  </span>
+                </div>
+              </div>
+
+              <!-- Measured biomechanical angles in this phase -->
+              <div v-if="selectedDiagnosis.measuredCriteria.length > 0" class="space-y-1.5">
+                <div class="text-[11px] font-semibold text-slate-400">
+                  {{ $t('phaseCoach.angleCheckTitle') }}
+                </div>
+                <div class="space-y-1.5">
+                  <div
+                    v-for="crit in selectedDiagnosis.measuredCriteria"
+                    :key="`lb-c-${crit.id}`"
+                    class="rounded-lg px-2.5 py-2 border text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1"
+                    :class="
+                      crit.status === 'needs_adjustment'
+                        ? 'bg-amber-950/30 border-amber-500/35'
+                        : 'bg-slate-950/70 border-slate-800'
+                    "
+                  >
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span :class="crit.status === 'needs_adjustment' ? 'text-amber-300' : 'text-emerald-400'">
+                        {{ crit.status === 'needs_adjustment' ? '●' : '✓' }}
+                      </span>
+                      <span class="text-slate-200 font-medium">
+                        {{ $t(`criterion.${getCriterionKey(crit.id)}`) }}
+                      </span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0 text-[11px] font-mono pl-4 sm:pl-0">
+                      <span
+                        class="font-bold"
+                        :class="crit.status === 'needs_adjustment' ? 'text-amber-300' : 'text-emerald-300'"
+                      >
+                        {{ $t('phaseCoach.measuredShort') }}: {{ crit.measuredValue }}{{ crit.targetRange.unit }}
+                      </span>
+                      <span class="text-slate-400">
+                        ({{ $t('phaseCoach.targetShort') }} {{ crit.targetRange.min }}–{{ crit.targetRange.max }}{{ crit.targetRange.unit }})
+                      </span>
+                      <span
+                        v-if="crit.status === 'needs_adjustment' && getCriterionDirection(crit) !== 'ok'"
+                        class="px-1.5 py-0.5 rounded bg-amber-500/20 text-[10px] font-sans font-semibold text-amber-200"
+                      >
+                        {{ getCriterionDirection(crit) === 'low' ? $t('phaseCoach.tooLow') : $t('phaseCoach.tooHigh') }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Pro form gap explanation when phaseScore < 75% -->
+              <div
+                v-if="selectedDiagnosis.isLowProForm && selectedDiagnosis.phaseScore !== null"
+                class="rounded-lg bg-slate-950/80 border border-slate-800 px-3 py-2 text-xs text-slate-300 space-y-1"
+              >
+                <div class="text-amber-300/95 font-medium">
+                  {{
+                    $t('phaseCoach.proGapNote', {
+                      score: selectedDiagnosis.phaseScore,
+                      gap: Math.max(0, 100 - selectedDiagnosis.phaseScore),
+                    })
+                  }}
+                </div>
+                <p class="text-slate-300 leading-relaxed">
+                  {{ $t(`phaseProCue.${selectedFrame.phase}`) }}
+                </p>
+              </div>
+            </div>
+
+            <!-- Section 2: HOW TO FIX this phase immediately -->
+            <div
+              v-if="selectedDiagnosis.fixes.length > 0"
+              class="rounded-xl bg-emerald-950/35 border border-emerald-500/40 p-3.5 space-y-2"
+            >
+              <h3 class="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                <span>🎯</span>
+                <span>{{ $t('phaseCoach.howToFixTitle') }}</span>
+              </h3>
+              <ul class="space-y-1.5 text-xs text-slate-100 leading-relaxed">
+                <li
+                  v-for="(fix, fIdx) in selectedDiagnosis.fixes"
+                  :key="`fix-${fIdx}`"
+                  class="flex items-start gap-2"
+                >
+                  <span class="text-emerald-400 font-bold shrink-0">→</span>
+                  <span>{{ fix }}</span>
+                </li>
+              </ul>
+            </div>
+          </template>
+
+          <!-- Case B: Phase is solid -->
+          <div
+            v-else
+            class="rounded-xl bg-emerald-950/25 border border-emerald-500/35 p-3.5 space-y-2"
+          >
+            <div class="text-xs font-bold text-emerald-300">
+              ✓ {{ $t('phaseCoach.goodPhaseTitle') }}
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">
+              {{ $t('phaseCoach.goodPhaseDesc') }}
+            </p>
+            <div v-if="selectedDiagnosis.passedCriteria.length > 0" class="flex flex-wrap gap-1.5 pt-1">
+              <span
+                v-for="crit in selectedDiagnosis.passedCriteria"
+                :key="`ok-${crit.id}`"
+                class="px-2 py-0.5 rounded-md bg-slate-900 border border-emerald-500/30 text-[11px] text-emerald-200"
+              >
+                ✓ {{ $t(`criterion.${getCriterionKey(crit.id)}`) }}: {{ crit.measuredValue }}{{ crit.targetRange.unit }}
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Bottom Phase Dots + Prev/Next Controls -->
@@ -417,13 +696,15 @@ const showUnavailable = ref(false)
             v-for="(frame, idx) in orderedFrames"
             :key="`dot-${frame.phase}`"
             type="button"
-            class="relative px-2 py-0.5 rounded-md text-[10px] font-mono font-bold transition"
+            class="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold transition"
             :class="
               idx === selectedIdx
                 ? 'bg-emerald-500 text-slate-950'
-                : getPhaseFaults(frame.phase).length > 0
+                : getDiagnosis(frame.phase).faults.length > 0
                   ? 'bg-rose-950/80 text-rose-300 border border-rose-500/40 hover:bg-rose-900/70'
-                  : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
+                  : getDiagnosis(frame.phase).hasIssues
+                    ? 'bg-amber-950/70 text-amber-300 border border-amber-500/40 hover:bg-amber-900/60'
+                    : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-slate-200'
             "
             @click="selectFrame(idx)"
           >

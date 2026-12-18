@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CLUB_MAP } from '../../../shared/constants/clubs'
-import { SWING_PHASES } from '../../../shared/types/pose'
+import type { SwingPhase } from '../../../shared/types/pose'
 import type { SwingReportDto } from '../../../shared/types/scoring'
 
 const route = useRoute()
@@ -40,9 +40,13 @@ const measuredAngleCount = computed(() => {
   }
 })
 
+const phaseGalleryRef = ref<{ openByPhase: (phase: SwingPhase) => void } | null>(null)
+function handleSelectPhase(phase: SwingPhase) {
+  phaseGalleryRef.value?.openByPhase(phase)
+}
+
 // Detailed breakdown panels below the 8 phase images are collapsed by default
 const openPanels = reactive({
-  proForm: false,
   pillars: false,
   categories: false,
   angles: false,
@@ -88,10 +92,12 @@ async function handleDelete() {
       :grade-tier="report.gradeTier"
       :summary="activeAdvice.summary"
       :scoring="report.scoring"
+      @select-phase="handleSelectPhase"
     />
 
-    <!-- Block 3: 8 Phase Images with inline Major Faults & Deductions -->
+    <!-- Block 3: 8 Phase Images with unified Pro %, Faults, Angle Issues & Per-Phase Fixes -->
     <ReportPhaseGallery
+      ref="phaseGalleryRef"
       :frames="report.frames"
       :categories="report.scoring.categories"
       :major-faults="report.scoring.majorFaults"
@@ -107,134 +113,7 @@ async function handleDelete() {
 
     <!-- Block 6: Collapsible Detailed Breakdown Sections -->
     <div class="space-y-2.5">
-      <!-- 6a. 8-Phase Form Quality (Toggle) -->
-      <section
-        v-if="report.scoring.proSimilarity"
-        class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden"
-      >
-        <button
-          type="button"
-          class="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/40 transition"
-          @click="openPanels.proForm = !openPanels.proForm"
-        >
-          <div class="min-w-0">
-            <div class="text-sm font-semibold text-white">{{ $t('proForm.title') }}</div>
-            <div
-              v-if="report.scoring.proSimilarity.weakestPhase"
-              class="text-[11px] text-slate-400 truncate mt-0.5"
-            >
-              {{ $t('proForm.focusPhase') }}:
-              <span class="text-rose-300 font-medium">
-                {{ $t(`phaseShort.${report.scoring.proSimilarity.weakestPhase}`) }}
-              </span>
-            </div>
-          </div>
-          <div class="flex items-center gap-2 shrink-0">
-            <span
-              :class="[
-                'px-2.5 py-0.5 rounded-full text-xs font-bold font-mono border',
-                report.scoring.proSimilarity.overallSimilarity >= 80
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                  : report.scoring.proSimilarity.overallSimilarity >= 65
-                    ? 'bg-sky-500/15 text-sky-300 border-sky-500/40'
-                    : report.scoring.proSimilarity.overallSimilarity >= 50
-                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                      : 'bg-rose-500/15 text-rose-300 border-rose-500/40',
-              ]"
-            >
-              {{ report.scoring.proSimilarity.overallSimilarity }}%
-            </span>
-            <span class="text-slate-400 text-xs">{{ openPanels.proForm ? '▴' : '▾' }}</span>
-          </div>
-        </button>
-
-        <div v-if="openPanels.proForm" class="px-4 pb-4 pt-1 border-t border-slate-800/80 space-y-3.5">
-          <div
-            v-if="report.scoring.proSimilarity.strongestPhase || report.scoring.proSimilarity.weakestPhase"
-            class="flex flex-wrap gap-2 pt-2"
-          >
-            <div
-              v-if="report.scoring.proSimilarity.strongestPhase"
-              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[11px]"
-            >
-              <span class="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              <span class="text-slate-400">{{ $t('proForm.bestPhase') }}:</span>
-              <span class="font-semibold text-emerald-300">
-                {{ $t(`phaseShort.${report.scoring.proSimilarity.strongestPhase}`) }}
-              </span>
-            </div>
-            <div
-              v-if="report.scoring.proSimilarity.weakestPhase"
-              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/25 text-[11px]"
-            >
-              <span class="h-1.5 w-1.5 rounded-full bg-rose-400" />
-              <span class="text-slate-400">{{ $t('proForm.focusPhase') }}:</span>
-              <span class="font-semibold text-rose-300">
-                {{ $t(`phaseShort.${report.scoring.proSimilarity.weakestPhase}`) }}
-              </span>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div
-              v-for="(phase, idx) in SWING_PHASES"
-              :key="phase"
-              :class="[
-                'rounded-xl bg-slate-950/90 border p-2.5 space-y-2 transition',
-                report.scoring.proSimilarity.weakestPhase === phase && (report.scoring.proSimilarity.phaseScores[phase] ?? 100) < 80
-                  ? 'border-rose-500/50 bg-rose-950/20'
-                  : 'border-slate-800/90',
-              ]"
-            >
-              <div class="flex items-center justify-between gap-1">
-                <span class="text-[11px] font-medium text-slate-200 truncate">
-                  {{ idx + 1 }}. {{ $t(`phaseShort.${phase}`) }}
-                </span>
-                <span
-                  v-if="report.scoring.proSimilarity.weakestPhase === phase && (report.scoring.proSimilarity.phaseScores[phase] ?? 100) < 80"
-                  class="shrink-0 px-1.5 py-0.5 rounded bg-rose-500/20 text-[9px] font-semibold text-rose-300"
-                >
-                  {{ $t('proForm.needsFocus') }}
-                </span>
-              </div>
-
-              <div class="flex items-center gap-2">
-                <div class="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                  <div
-                    :class="[
-                      'h-full rounded-full transition-all',
-                      (report.scoring.proSimilarity.phaseScores[phase] ?? 0) >= 80
-                        ? 'bg-emerald-400'
-                        : (report.scoring.proSimilarity.phaseScores[phase] ?? 0) >= 65
-                          ? 'bg-sky-400'
-                          : (report.scoring.proSimilarity.phaseScores[phase] ?? 0) >= 50
-                            ? 'bg-amber-400'
-                            : 'bg-rose-400',
-                    ]"
-                    :style="{ width: `${Math.min(100, report.scoring.proSimilarity.phaseScores[phase] ?? 0)}%` }"
-                  />
-                </div>
-                <span
-                  :class="[
-                    'text-xs font-bold font-mono w-9 text-right',
-                    (report.scoring.proSimilarity.phaseScores[phase] ?? 0) >= 80
-                      ? 'text-emerald-400'
-                      : (report.scoring.proSimilarity.phaseScores[phase] ?? 0) >= 65
-                        ? 'text-sky-400'
-                        : (report.scoring.proSimilarity.phaseScores[phase] ?? 0) >= 50
-                          ? 'text-amber-400'
-                          : 'text-rose-400',
-                  ]"
-                >
-                  {{ report.scoring.proSimilarity.phaseScores[phase] != null ? `${report.scoring.proSimilarity.phaseScores[phase]}%` : '—' }}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 6b. 4 Skill Pillars (Toggle) -->
+      <!-- 6a. 4 Skill Pillars (Toggle) -->
       <section
         v-if="report.scoring.pillars?.length"
         class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden"

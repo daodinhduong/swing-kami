@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
-import { resolveGradeTier } from '../../../shared/constants/rubric'
 import { evaluateProSimilarity } from '../../../shared/engine/pro-similarity'
 import { evaluateSwingScore } from '../../../shared/engine/scoring-engine'
 import { useDb, schema } from '../../db'
@@ -104,20 +103,8 @@ export default defineEventHandler(async (event) => {
     ),
   ])
 
-  // Apply bounded Pro Golf Coach Vision adjustment [-10..+5] only when AI Coach Vision succeeded
-  if (advice.source === 'llm' && advice.visualAdjustment && advice.visualAdjustment !== 0) {
-    let adjustedScore = Math.min(100, Math.max(0, scoring.totalScore + advice.visualAdjustment))
-    if (scoring.majorFaults?.some((f) => f.penalty >= 5) && adjustedScore >= 85) {
-      adjustedScore = 84
-    }
-    scoring.totalScore = adjustedScore
-    scoring.gradeTier = resolveGradeTier(adjustedScore)
-    const sign = advice.visualAdjustment > 0 ? '+' : ''
-    scoring.appliedAdjustments = [
-      ...scoring.appliedAdjustments,
-      `vision_audit:${sign}${advice.visualAdjustment}`,
-    ]
-  }
+  // Scoring stays 100% deterministic from the biomechanical + Pro-form formula;
+  // AI Vision inspects the 4 core phase photos strictly to provide sharper coaching advice.
 
   // 3. Persist session + 5 frames in PostgreSQL
   const [savedSession] = await db
