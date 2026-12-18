@@ -139,8 +139,10 @@ export function extractPhaseFeatureMatrix(
   // Compute velocities [20..27] for: lead_wrist(4), trail_wrist(5), lead_elbow(2), lead_shoulder(0)
   const velJointOrder = [4, 5, 2, 0]
   for (let t = 1; t < T; t++) {
-    const dt = (samples[t]!.timestampMs - samples[t - 1]!.timestampMs) / 1000
-    if (dt <= 0) continue
+    const rawDt = (samples[t]!.timestampMs - samples[t - 1]!.timestampMs) / 1000
+    if (rawDt <= 0) continue
+    // Guard against tiny inter-frame gaps (< 30ms) amplifying pose jitter into +/-10 velocity spikes
+    const dt = Math.max(0.03, rawDt)
 
     const baseOffset = t * PHASE_ML_FEATURE_DIM
     const curr = normPositions[t]!

@@ -54,15 +54,18 @@ export function decodeMonotonicPhases(
   }
 
   // Transition k = 1..7 with strict constraint t_prev < t.
-  // For k = 7 (P7 Follow-Through -> P8 Finish), apply a soft temporal prior when timestampsMs
-  // are supplied so P8 stays anchored to the real swing finish (<= 1.0s after P7) rather than
-  // drifting onto post-swing walking frames at the end of the clip.
+  // When timestampsMs are supplied, apply soft physical timing priors so consecutive phases
+  // cannot collapse onto 4-20ms adjacent frames AND P8 stays anchored within ~1s after P7.
   const hasTimestamps = Array.isArray(timestampsMs) && timestampsMs.length >= seqLen
+  // Soft minimum inter-phase durations (ms): P1->P2, P2->P3, P3->P4, P4->P5, P5->P6, P6->P7, P7->P8
+  const minGapMsByTransition = [0, 80, 60, 60, 40, 40, 40, 120]
+
   for (let k = 1; k < numPhases; k++) {
     const tMin = k
     const tMax = seqLen - (numPhases - k)
 
-    if (k === 7 && hasTimestamps) {
+    if (hasTimestamps) {
+      const minGapMs = minGapMsByTransition[k]!
       for (let t = tMin; t <= tMax; t++) {
         let bestVal = NEG_INF
         let bestPrev = -1
@@ -71,8 +74,16 @@ export function decodeMonotonicPhases(
           const prevDp = dp[(k - 1) * seqLen + prevT]!
           if (prevDp <= NEG_INF / 2) continue
           const dtMs = currMs - timestampsMs![prevT]!
-          const latePenalty = dtMs > 1000 ? -2.5 * ((dtMs - 1000) / 500) : 0
-          const cand = prevDp + latePenalty
+          let timingPenalty = 0
+          if (dtMs < minGapMs) {
+            // Strongly discourage physically impossible phase pile-ups (< minGapMs)
+            timingPenalty -= 4.0 * ((minGapMs - dtMs) / minGapMs)
+          }
+          if (k === 7 && dtMs > 1000) {
+            // Discourage P8 Finish from drifting onto late post-swing walking frames
+            timingPenalty -= 2.5 * ((dtMs - 1000) / 500)
+          }
+          const cand = prevDp + timingPenalty
           if (cand > bestVal) {
             bestVal = cand
             bestPrev = prevT

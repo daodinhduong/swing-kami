@@ -298,7 +298,9 @@ export function usePosePipeline() {
       const startSec = Math.max(0, params.window.startMs / 1000)
       const endSec = Math.min(durationSec, params.window.endMs / 1000)
       const spanSec = Math.max(0.5, endSec - startSec)
-      const targetFrames = Math.min(72, Math.max(20, Math.round(spanSec * 15)))
+      // Uniform ~18fps scan across the full swing window so the BiGRU ONNX model receives
+      // consistent inter-frame intervals without irregular micro-step velocity spikes.
+      const targetFrames = Math.min(90, Math.max(24, Math.round(spanSec * 18)))
       const stepSec = spanSec / targetFrames
       console.info('[SwingKami Fine] scanning window:', {
         windowId: params.window.id,
@@ -342,38 +344,6 @@ export function usePosePipeline() {
       let phases = detectEightPhases(fineSamples, params.profile.handedness)
       if (!phases) {
         throw new Error('Không nhận diện được đủ 8 pha cú swing. Hãy quay lại rõ toàn thân.')
-      }
-
-      // Micro-refinement (~30fps) around the fast P4 -> P7 downswing/follow-through so P5, P6 & P7 hit exact anatomical positions
-      const downswingCount = fineSamples.filter(
-        (s) => s.timestampMs >= phases!.p4_top.timestampMs && s.timestampMs <= phases!.p7_follow_through.timestampMs,
-      ).length
-
-      if (downswingCount < 16) {
-        const microStartSec = Math.max(0, (phases.p4_top.timestampMs - 100) / 1000)
-        const microEndSec = Math.min(durationSec, (phases.p7_follow_through.timestampMs + 120) / 1000)
-        const microFrames = 30
-        const microStep = Math.max(0.015, (microEndSec - microStartSec) / microFrames)
-        const existingTs = new Set(fineSamples.map((s) => s.timestampMs))
-
-        for (let i = 0; i <= microFrames; i++) {
-          const t = Math.min(microStartSec + i * microStep, microEndSec)
-          const tsMs = Math.round(t * 1000)
-          if (existingTs.has(tsMs)) continue
-
-          await seekVideo(video, t)
-          drawScaledFrame(video, scratchCanvas, 480)
-
-          const result = landmarker.detect(scratchCanvas)
-          const lm2d = (result.landmarks[0] ?? []) as Landmark2D[]
-          const lm3d = (result.worldLandmarks[0] ?? []) as Landmark3D[]
-          if (lm2d.length > 0) {
-            fineSamples.push({ timestampMs: tsMs, landmarks2d: lm2d, worldLandmarks3d: lm3d })
-            existingTs.add(tsMs)
-          }
-        }
-
-        fineSamples.sort((a, b) => a.timestampMs - b.timestampMs)
       }
 
       const videoAspectRatio =
