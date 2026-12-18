@@ -74,6 +74,8 @@ export const extractedMetricsSchema = z.object({
   followThroughLeadElbowDeg: z.number().nullable().optional(),
   finishShoulderTurnDeg: z.number().nullable().optional(),
   finishReverseCPct: z.number().nullable().optional(),
+  leadHeelLiftPct: z.number().nullable().optional(),
+  trailHeelFinishLiftPct: z.number().nullable().optional(),
   backswingDurationMs: z.number().nullable(),
   downswingDurationMs: z.number().nullable(),
   videoDurationMs: z.number().nullable(),

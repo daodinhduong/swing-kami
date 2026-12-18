@@ -109,6 +109,8 @@ export interface ExtractedSwingMetrics {
   followThroughLeadElbowDeg?: number | null // L-P7-01 (Face-On)
   finishShoulderTurnDeg?: number | null // L-P8-04 (Face-On)
   finishReverseCPct?: number | null // L-P8-05 (Face-On)
+  leadHeelLiftPct?: number | null // Lead heel lift off ground at P3/P4 (% body height)
+  trailHeelFinishLiftPct?: number | null // Trail heel release at P8 Finish (% body height)
 
   // Timing metadata
   backswingDurationMs: number | null

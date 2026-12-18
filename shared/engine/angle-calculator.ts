@@ -17,6 +17,8 @@ const LEFT_KNEE = 25
 const RIGHT_KNEE = 26
 const LEFT_ANKLE = 27
 const RIGHT_ANKLE = 28
+const LEFT_HEEL = 29
+const RIGHT_HEEL = 30
 
 /** Minimum MediaPipe landmark visibility required to trust a joint measurement. */
 export const MIN_LANDMARK_VISIBILITY = 0.5
@@ -289,6 +291,8 @@ export function extractMetricsFromPhases(
   const trailKneeIdx = isRightHanded ? RIGHT_KNEE : LEFT_KNEE
   const leadAnkleIdx = isRightHanded ? LEFT_ANKLE : RIGHT_ANKLE
   const trailAnkleIdx = isRightHanded ? RIGHT_ANKLE : LEFT_ANKLE
+  const leadHeelIdx = isRightHanded ? LEFT_HEEL : RIGHT_HEEL
+  const trailHeelIdx = isRightHanded ? RIGHT_HEEL : LEFT_HEEL
 
   const addr = phases.p1_address.landmarks2d
   const imp = phases.p6_impact.landmarks2d
@@ -773,6 +777,36 @@ export function extractMetricsFromPhases(
     }
   }
 
+  // 12. Footwork (MediaPipe HEEL 29/30): lead heel lifting off ground during P3/P4 backswing
+  // and trail heel releasing onto toe at P8 Finish (% of standing bodyHeight)
+  let leadHeelLiftPct: number | null = null
+  if (bodyHeight > 0 && isVisible(addr[leadHeelIdx]) && isVisible(addr[trailHeelIdx])) {
+    const addrDeltaY = addr[trailHeelIdx]!.y - addr[leadHeelIdx]!.y
+    for (const s of [phases.p3_backswing, phases.p4_top]) {
+      const lm = s.landmarks2d
+      if (!isVisible(lm[leadHeelIdx]) || !isVisible(lm[trailHeelIdx])) continue
+      // Y increases downward: lead heel rising relative to planted trail heel increases (trail.y - lead.y)
+      const lift = ((lm[trailHeelIdx]!.y - lm[leadHeelIdx]!.y - addrDeltaY) / bodyHeight) * 100
+      leadHeelLiftPct = leadHeelLiftPct === null ? lift : Math.max(leadHeelLiftPct, lift)
+    }
+    if (leadHeelLiftPct !== null) {
+      leadHeelLiftPct = Number(Math.max(0, leadHeelLiftPct).toFixed(1))
+    }
+  }
+
+  let trailHeelFinishLiftPct: number | null = null
+  if (
+    bodyHeight > 0 &&
+    isVisible(addr[leadHeelIdx]) &&
+    isVisible(addr[trailHeelIdx]) &&
+    isVisible(fin[leadHeelIdx]) &&
+    isVisible(fin[trailHeelIdx])
+  ) {
+    const addrDeltaY = addr[leadHeelIdx]!.y - addr[trailHeelIdx]!.y
+    const lift = ((fin[leadHeelIdx]!.y - fin[trailHeelIdx]!.y - addrDeltaY) / bodyHeight) * 100
+    trailHeelFinishLiftPct = Number(Math.max(0, lift).toFixed(1))
+  }
+
   // Finish balance stability: use postFinishSamples if it spans >= 500ms, otherwise expand
   // backward up to 600ms before P8 Finish so clips ending right after Finish aren't artificially capped at 0.4s
   let finishBalanceStableSec: number | null = null
@@ -839,6 +873,8 @@ export function extractMetricsFromPhases(
     followThroughLeadElbowDeg,
     finishShoulderTurnDeg,
     finishReverseCPct,
+    leadHeelLiftPct,
+    trailHeelFinishLiftPct,
     backswingDurationMs,
     downswingDurationMs,
     videoDurationMs,

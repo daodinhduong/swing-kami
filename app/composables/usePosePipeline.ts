@@ -349,11 +349,11 @@ export function usePosePipeline() {
         (s) => s.timestampMs >= phases!.p4_top.timestampMs && s.timestampMs <= phases!.p7_follow_through.timestampMs,
       ).length
 
-      if (downswingCount < 10) {
-        const microStartSec = Math.max(0, (phases.p4_top.timestampMs - 120) / 1000)
+      if (downswingCount < 16) {
+        const microStartSec = Math.max(0, (phases.p4_top.timestampMs - 100) / 1000)
         const microEndSec = Math.min(durationSec, (phases.p7_follow_through.timestampMs + 120) / 1000)
-        const microFrames = 18
-        const microStep = Math.max(0.02, (microEndSec - microStartSec) / microFrames)
+        const microFrames = 30
+        const microStep = Math.max(0.015, (microEndSec - microStartSec) / microFrames)
         const existingTs = new Set(fineSamples.map((s) => s.timestampMs))
 
         for (let i = 0; i <= microFrames; i++) {

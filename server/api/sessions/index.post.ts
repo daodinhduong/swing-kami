@@ -1,18 +1,21 @@
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
+import { resolveGradeTier } from '../../../shared/constants/rubric'
 import { evaluateProSimilarity } from '../../../shared/engine/pro-similarity'
 import { evaluateSwingScore } from '../../../shared/engine/scoring-engine'
 import { useDb, schema } from '../../db'
 import { generateBilingualCoachAdvice } from '../../services/llm-coach.service'
+import type { CoachPhaseImage } from '../../services/llm-coach.service'
 import { requireAuthUser } from '../../utils/auth'
 import { getFrameSignedUrl, uploadFrameImage } from '../../utils/storage'
 import { createSessionSchema } from '../../utils/validation'
 
-function decodeDataUrl(dataUrl: string): { buffer: Buffer; contentType: string } | null {
+function decodeDataUrl(dataUrl: string): { buffer: Buffer; contentType: string; base64: string } | null {
   const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/)
   if (!match) return null
   return {
     contentType: match[1]!,
+    base64: match[2]!,
     buffer: Buffer.from(match[2]!, 'base64'),
   }
 }
@@ -61,8 +64,20 @@ export default defineEventHandler(async (event) => {
     proSimilarity,
   )
 
-  // 2. Upload 5 phase frames to Cloudflare R2 (or MinIO) + generate bilingual advice in parallel
+  // 2. Decode phase images once -> pass 4 core frames (P1, P4, P6, P8) to Gemini Vision & upload all to R2 in parallel
   const sessionId = randomUUID()
+  const decodedFrames = frames.map((frame) => ({
+    frame,
+    decoded: frame.imageDataUrl ? decodeDataUrl(frame.imageDataUrl) : null,
+  }))
+
+  const visionImages: CoachPhaseImage[] = decodedFrames
+    .filter((item) => item.decoded !== null)
+    .map((item) => ({
+      phase: item.frame.phase,
+      mimeType: item.decoded!.contentType,
+      base64: item.decoded!.base64,
+    }))
 
   const [advice, uploadedFrames] = await Promise.all([
     generateBilingualCoachAdvice(
@@ -71,15 +86,13 @@ export default defineEventHandler(async (event) => {
       metrics,
       scoring,
       useLlmAdvice,
+      visionImages,
     ),
     Promise.all(
-      frames.map(async (frame) => {
+      decodedFrames.map(async ({ frame, decoded }) => {
         const objectKey = `sessions/${sessionId}/${frame.phase}.webp`
-        if (frame.imageDataUrl) {
-          const decoded = decodeDataUrl(frame.imageDataUrl)
-          if (decoded) {
-            await uploadFrameImage(objectKey, decoded.buffer, decoded.contentType)
-          }
+        if (decoded) {
+          await uploadFrameImage(objectKey, decoded.buffer, decoded.contentType)
         }
         return {
           phase: frame.phase,
@@ -90,6 +103,21 @@ export default defineEventHandler(async (event) => {
       }),
     ),
   ])
+
+  // Apply bounded Pro Golf Coach Vision adjustment [-10..+5] only when AI Coach Vision succeeded
+  if (advice.source === 'llm' && advice.visualAdjustment && advice.visualAdjustment !== 0) {
+    let adjustedScore = Math.min(100, Math.max(0, scoring.totalScore + advice.visualAdjustment))
+    if (scoring.majorFaults?.some((f) => f.penalty >= 5) && adjustedScore >= 85) {
+      adjustedScore = 84
+    }
+    scoring.totalScore = adjustedScore
+    scoring.gradeTier = resolveGradeTier(adjustedScore)
+    const sign = advice.visualAdjustment > 0 ? '+' : ''
+    scoring.appliedAdjustments = [
+      ...scoring.appliedAdjustments,
+      `vision_audit:${sign}${advice.visualAdjustment}`,
+    ]
+  }
 
   // 3. Persist session + 5 frames in PostgreSQL
   const [savedSession] = await db
