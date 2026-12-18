@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { SWING_PHASES } from '../../../shared/types/pose'
-import type { PhaseFrameData } from '../../../shared/types/pose'
-import type { CategoryScore } from '../../../shared/types/scoring'
+import type { PhaseFrameData, SwingPhase } from '../../../shared/types/pose'
+import type { CategoryScore, MajorFault } from '../../../shared/types/scoring'
 
 const props = defineProps<{
   frames: PhaseFrameData[]
   categories: CategoryScore[]
+  majorFaults?: MajorFault[]
+  totalDeduction?: number
+  phaseScores?: Partial<Record<SwingPhase, number>>
   detectorSource?: 'ml_onnx' | 'rule_kinematic'
   detectorConfidence?: number | null
   hideAngleTable?: boolean
@@ -17,6 +20,29 @@ const orderedFrames = computed(() =>
     return idxDiff !== 0 ? idxDiff : a.timestampMs - b.timestampMs
   }),
 )
+
+const faultsByPhase = computed(() => {
+  const map = new Map<SwingPhase, MajorFault[]>()
+  for (const fault of props.majorFaults ?? []) {
+    if (!fault.phase) continue
+    const list = map.get(fault.phase) ?? []
+    list.push(fault)
+    map.set(fault.phase, list)
+  }
+  return map
+})
+
+const unassignedFaults = computed(() =>
+  (props.majorFaults ?? []).filter((f) => !f.phase),
+)
+
+function getPhaseFaults(phase: SwingPhase): MajorFault[] {
+  return faultsByPhase.value.get(phase) ?? []
+}
+
+function getPhasePenalty(phase: SwingPhase): number {
+  return getPhaseFaults(phase).reduce((sum, f) => sum + f.penalty, 0)
+}
 
 const selectedIdx = ref<number | null>(null)
 const isZoomed = ref(false)
@@ -96,15 +122,28 @@ const showUnavailable = ref(false)
             </template>
           </span>
         </div>
-        <span class="shrink-0 text-[11px] text-slate-400">Chạm ảnh để phóng to</span>
+        <div class="flex items-center gap-2 shrink-0">
+          <span
+            v-if="totalDeduction && totalDeduction > 0"
+            class="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-[11px] font-bold font-mono text-rose-300"
+          >
+            {{ $t('majorFault.deductionBadge', { pts: totalDeduction }) }}
+          </span>
+          <span class="text-[11px] text-slate-400">Chạm ảnh để phóng to</span>
+        </div>
       </div>
 
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-start">
         <button
           v-for="(frame, idx) in orderedFrames"
           :key="frame.phase"
           type="button"
-          class="group rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/60 overflow-hidden text-left transition cursor-zoom-in"
+          class="group rounded-xl border overflow-hidden text-left transition cursor-zoom-in flex flex-col h-full"
+          :class="
+            getPhaseFaults(frame.phase).length > 0
+              ? 'bg-rose-950/25 border-rose-500/60 hover:border-rose-400'
+              : 'bg-slate-950 border-slate-800 hover:border-emerald-500/60'
+          "
           @click="openLightbox(idx)"
         >
           <div class="relative overflow-hidden bg-black">
@@ -117,19 +156,85 @@ const showUnavailable = ref(false)
             <div v-else class="w-full aspect-square flex items-center justify-center text-[10px] text-slate-500">
               {{ frame.phase }}
             </div>
+
+            <!-- Deduction badge directly on the phase photo when faults exist -->
+            <span
+              v-if="getPhasePenalty(frame.phase) > 0"
+              class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-rose-600/95 text-white text-[10px] font-bold font-mono shadow-sm"
+            >
+              {{ $t('majorFault.deductionBadge', { pts: getPhasePenalty(frame.phase) }) }}
+            </span>
+            <span
+              v-else-if="phaseScores?.[frame.phase] != null"
+              class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono backdrop-blur-sm"
+              :class="
+                (phaseScores[frame.phase] ?? 0) >= 75
+                  ? 'bg-emerald-950/85 text-emerald-300 border border-emerald-500/35'
+                  : (phaseScores[frame.phase] ?? 0) >= 55
+                    ? 'bg-slate-900/85 text-sky-300 border border-sky-500/30'
+                    : 'bg-amber-950/85 text-amber-300 border border-amber-500/35'
+              "
+            >
+              {{ phaseScores[frame.phase] }}%
+            </span>
+
             <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-950/75 text-[10px] text-slate-200">
               🔍
             </span>
           </div>
-          <div class="px-2 py-1.5 space-y-0.5">
-            <div class="text-[11px] font-semibold text-slate-200 truncate">
-              {{ $t(`phase.${frame.phase}`) }}
+
+          <div class="px-2 py-1.5 space-y-1 flex-1 flex flex-col">
+            <div class="flex items-center justify-between gap-1">
+              <div
+                class="text-[11px] font-semibold truncate"
+                :class="getPhaseFaults(frame.phase).length > 0 ? 'text-rose-200' : 'text-slate-200'"
+              >
+                {{ $t(`phase.${frame.phase}`) }}
+              </div>
+              <div class="text-[10px] font-mono text-emerald-400 shrink-0">
+                {{ (frame.timestampMs / 1000).toFixed(2) }}s
+              </div>
             </div>
-            <div class="text-[10px] font-mono text-emerald-400">
-              {{ (frame.timestampMs / 1000).toFixed(2) }}s
+
+            <!-- Inline faults & point deductions for this phase -->
+            <div v-if="getPhaseFaults(frame.phase).length > 0" class="space-y-1 pt-0.5 border-t border-rose-500/25">
+              <div
+                v-for="fault in getPhaseFaults(frame.phase)"
+                :key="`${fault.id}-${fault.phase ?? ''}`"
+                class="flex items-start justify-between gap-1.5 text-[10px] leading-snug"
+              >
+                <span class="text-rose-200/95">
+                  •
+                  {{
+                    fault.id === 'weak_core_phase' && fault.phase
+                      ? $t('majorFault.weak_core_phase', { phase: $t(`phaseShort.${fault.phase}`) })
+                      : $t(`majorFault.${fault.id}`)
+                  }}
+                </span>
+                <span class="shrink-0 font-mono font-bold text-rose-400">
+                  -{{ fault.penalty }}
+                </span>
+              </div>
             </div>
           </div>
         </button>
+      </div>
+
+      <!-- Fallback for any fault without a specific phase -->
+      <div
+        v-if="unassignedFaults.length > 0"
+        class="rounded-xl bg-rose-950/35 border border-rose-500/35 p-3 space-y-1.5"
+      >
+        <div
+          v-for="fault in unassignedFaults"
+          :key="fault.id"
+          class="flex items-center justify-between gap-2 text-xs"
+        >
+          <span class="text-rose-100">{{ $t(`majorFault.${fault.id}`) }}</span>
+          <span class="font-mono font-bold text-rose-400">
+            {{ $t('majorFault.deductionBadge', { pts: fault.penalty }) }}
+          </span>
+        </div>
       </div>
     </div>
 
@@ -185,6 +290,31 @@ const showUnavailable = ref(false)
           >
             ✕
           </button>
+        </div>
+      </div>
+
+      <!-- Fault banner inside Lightbox when the zoomed phase has deductions -->
+      <div
+        v-if="getPhaseFaults(selectedFrame.phase).length > 0"
+        class="px-4 py-2.5 border-b border-rose-500/30 bg-rose-950/50 shrink-0 space-y-1"
+        @click.stop
+      >
+        <div
+          v-for="fault in getPhaseFaults(selectedFrame.phase)"
+          :key="`lb-${fault.id}-${fault.phase ?? ''}`"
+          class="flex items-center justify-between gap-2 text-xs"
+        >
+          <span class="text-rose-100 font-medium">
+            ⚠️
+            {{
+              fault.id === 'weak_core_phase' && fault.phase
+                ? $t('majorFault.weak_core_phase', { phase: $t(`phaseShort.${fault.phase}`) })
+                : $t(`majorFault.${fault.id}`)
+            }}
+          </span>
+          <span class="shrink-0 px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 font-mono text-[11px] font-bold text-rose-300">
+            {{ $t('majorFault.deductionBadge', { pts: fault.penalty }) }}
+          </span>
         </div>
       </div>
 

@@ -89,54 +89,13 @@ async function handleDelete() {
       :summary="activeAdvice.summary"
     />
 
-    <!-- Block 3: Major Faults (only when severe flaws are detected) -->
-    <section
-      v-if="report.scoring.majorFaults?.length"
-      class="rounded-2xl bg-rose-950/35 border border-rose-500/35 p-4 space-y-2.5"
-    >
-      <div class="flex items-center justify-between gap-2">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-rose-300">
-          {{ $t('majorFault.title') }}
-        </h2>
-        <span
-          v-if="report.scoring.totalDeduction"
-          class="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-[11px] font-bold font-mono text-rose-300"
-        >
-          {{ $t('majorFault.deductionBadge', { pts: report.scoring.totalDeduction }) }}
-        </span>
-      </div>
-      <div class="space-y-1.5">
-        <div
-          v-for="fault in report.scoring.majorFaults"
-          :key="`${fault.id}-${fault.phase ?? ''}`"
-          class="flex items-center justify-between gap-2 rounded-xl bg-slate-950/70 border border-rose-900/50 px-3 py-2 text-xs"
-        >
-          <div class="flex items-center gap-2 min-w-0">
-            <span
-              v-if="fault.phase"
-              class="shrink-0 px-1.5 py-0.5 rounded bg-rose-500/15 text-[10px] font-semibold text-rose-300"
-            >
-              {{ $t(`phaseShort.${fault.phase}`) }}
-            </span>
-            <span class="text-slate-100 font-medium">
-              {{
-                fault.id === 'weak_core_phase' && fault.phase
-                  ? $t('majorFault.weak_core_phase', { phase: $t(`phaseShort.${fault.phase}`) })
-                  : $t(`majorFault.${fault.id}`)
-              }}
-            </span>
-          </div>
-          <span class="shrink-0 font-mono text-[11px] font-bold text-rose-400">
-            {{ $t('majorFault.deductionBadge', { pts: fault.penalty }) }}
-          </span>
-        </div>
-      </div>
-    </section>
-
-    <!-- Block 4: 8 Phase Images right below Major Faults -->
+    <!-- Block 3: 8 Phase Images with inline Major Faults & Deductions -->
     <ReportPhaseGallery
       :frames="report.frames"
       :categories="report.scoring.categories"
+      :major-faults="report.scoring.majorFaults"
+      :total-deduction="report.scoring.totalDeduction"
+      :phase-scores="report.scoring.proSimilarity?.phaseScores"
       :detector-source="activeDetectorSource"
       :detector-confidence="activeDetectorConfidence"
       hide-angle-table
