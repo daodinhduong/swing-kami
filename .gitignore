@@ -25,3 +25,4 @@ logs
 
 # Local HTTPS dev certs
 certs/
+.neon

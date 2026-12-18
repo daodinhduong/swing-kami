@@ -17,10 +17,14 @@ export function useDb() {
     throw new Error('DATABASE_URL is not configured')
   }
 
+  const isPooled = databaseUrl.includes('-pooler.') || databaseUrl.includes('pgbouncer=true')
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME)
+
   _client = postgres(databaseUrl, {
-    max: 10,
+    max: isServerless ? 5 : 10,
     idle_timeout: 20,
     connect_timeout: 10,
+    prepare: !isPooled,
   })
 
   _db = drizzle(_client, { schema })
