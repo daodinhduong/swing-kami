@@ -406,7 +406,8 @@ export function evaluateSwingScore(
       }
     }
     if (worstCorePhase) {
-      majorFaults.push({ id: 'weak_core_phase', penalty: 5, phase: worstCorePhase })
+      const severityPenalty = worstCoreScore < 45 ? 8 : 5
+      majorFaults.push({ id: 'weak_core_phase', penalty: severityPenalty, phase: worstCorePhase })
     }
   }
 

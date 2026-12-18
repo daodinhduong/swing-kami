@@ -15,6 +15,7 @@ export function decodeMonotonicPhases(
   logits: Float32Array | number[],
   seqLen: number,
   numClasses = 9,
+  timestampsMs?: number[],
 ): ViterbiDecodeResult | null {
   const numPhases = 8
   if (seqLen < numPhases || numClasses < numPhases + 1) return null
@@ -52,10 +53,38 @@ export function decodeMonotonicPhases(
     dp[t] = logProbs[t * numPhases]!
   }
 
-  // Transition k = 1..7 with strict constraint t_prev < t
+  // Transition k = 1..7 with strict constraint t_prev < t.
+  // For k = 7 (P7 Follow-Through -> P8 Finish), apply a soft temporal prior when timestampsMs
+  // are supplied so P8 stays anchored to the real swing finish (<= 1.0s after P7) rather than
+  // drifting onto post-swing walking frames at the end of the clip.
+  const hasTimestamps = Array.isArray(timestampsMs) && timestampsMs.length >= seqLen
   for (let k = 1; k < numPhases; k++) {
     const tMin = k
     const tMax = seqLen - (numPhases - k)
+
+    if (k === 7 && hasTimestamps) {
+      for (let t = tMin; t <= tMax; t++) {
+        let bestVal = NEG_INF
+        let bestPrev = -1
+        const currMs = timestampsMs![t]!
+        for (let prevT = k - 1; prevT < t; prevT++) {
+          const prevDp = dp[(k - 1) * seqLen + prevT]!
+          if (prevDp <= NEG_INF / 2) continue
+          const dtMs = currMs - timestampsMs![prevT]!
+          const latePenalty = dtMs > 1000 ? -2.5 * ((dtMs - 1000) / 500) : 0
+          const cand = prevDp + latePenalty
+          if (cand > bestVal) {
+            bestVal = cand
+            bestPrev = prevT
+          }
+        }
+        if (bestPrev >= 0) {
+          dp[k * seqLen + t] = bestVal + logProbs[t * numPhases + k]!
+          back[k * seqLen + t] = bestPrev
+        }
+      }
+      continue
+    }
 
     let runningBestVal = NEG_INF
     let runningBestPrevT = -1

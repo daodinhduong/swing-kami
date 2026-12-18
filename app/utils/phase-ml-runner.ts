@@ -92,13 +92,14 @@ export async function detectEightPhasesWithML(
       const inputName = session.inputNames[0] || 'features'
       const outputName = session.outputNames[0] || 'logits'
 
+      const timestampsMs = fineSamples.map((s) => s.timestampMs)
       const runForSide = async (side: Handedness) => {
         const features = extractPhaseFeatureMatrix(fineSamples, side, aspectRatio)
         const inputTensor = new ort.Tensor('float32', features, [1, T, PHASE_ML_FEATURE_DIM])
         const results = await session.run({ [inputName]: inputTensor })
         const outputTensor = results[outputName]
         if (!outputTensor || !(outputTensor.data instanceof Float32Array)) return null
-        const decoded = decodeMonotonicPhases(outputTensor.data, T, 9)
+        const decoded = decodeMonotonicPhases(outputTensor.data, T, 9, timestampsMs)
         if (!decoded) return null
         return { side, decoded, logits: outputTensor.data }
       }

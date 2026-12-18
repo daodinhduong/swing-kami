@@ -496,6 +496,24 @@ export function extractMetricsFromPhases(
   const tempoRatio = Number((backswingDurationMs / downswingDurationMs).toFixed(2))
 
   // Finish weight shift proxy (Face-On): signed pelvis X progress from trail ankle -> lead ankle
+  // Guard against false 95-100% finish scores when the player drops the club or steps/walks out of stance.
+  const addrAnkleSpan =
+    isVisible(addr[LEFT_ANKLE]) && isVisible(addr[RIGHT_ANKLE])
+      ? Math.abs(addr[LEFT_ANKLE]!.x - addr[RIGHT_ANKLE]!.x)
+      : 0
+  const finAnkleSpan =
+    isVisible(fin[LEFT_ANKLE]) && isVisible(fin[RIGHT_ANKLE])
+      ? Math.abs(fin[LEFT_ANKLE]!.x - fin[RIGHT_ANKLE]!.x)
+      : 0
+  const finishAnkleCollapsed =
+    cameraView === 'face_on' && addrAnkleSpan > 0.05 && finAnkleSpan > 0 && finAnkleSpan < addrAnkleSpan * 0.45
+
+  const finMidWrist = getMidWrist(phases.p8_finish)
+  const finMidHipForGuard =
+    isVisible(fin[LEFT_HIP]) && isVisible(fin[RIGHT_HIP]) ? midpoint(fin[LEFT_HIP]!, fin[RIGHT_HIP]!) : null
+  const finishHandsDropped =
+    finMidWrist !== null && finMidHipForGuard !== null && finMidWrist.y > finMidHipForGuard.y + torsoLen * 0.15
+
   const computeFinishWeightPct = (lm: Landmark2D[]): number | null => {
     if (
       !isVisible(lm[LEFT_HIP]) ||
@@ -512,7 +530,14 @@ export function extractMetricsFromPhases(
     return Math.min(100, Math.max(0, progress * 100))
   }
 
-  const finishWeightOnLeadPct = medianOf(finishWindow.map((s) => computeFinishWeightPct(s.landmarks2d)))
+  let finishWeightOnLeadPct = medianOf(finishWindow.map((s) => computeFinishWeightPct(s.landmarks2d)))
+  if (finishWeightOnLeadPct !== null) {
+    if (finishAnkleCollapsed && finishHandsDropped) {
+      finishWeightOnLeadPct = 0
+    } else if (finishAnkleCollapsed || finishHandsDropped) {
+      finishWeightOnLeadPct = Math.min(finishWeightOnLeadPct, 45)
+    }
+  }
 
   // Kinematic Sequence (P4 Top -> P6 Impact): check whether Pelvis peaks before Arms/Wrists
   let kinematicSequenceOrder: 'pelvis_first' | 'simultaneous' | 'arms_first' | null = null
@@ -776,6 +801,10 @@ export function extractMetricsFromPhases(
       stableMs = balanceSamples[i]!.timestampMs - balanceSamples[0]!.timestampMs
     }
     finishBalanceStableSec = Number((stableMs / 1000).toFixed(2))
+  }
+  // If the golfer stepped/walked out of their stance at P8, balance was not held in Finish
+  if (finishAnkleCollapsed && finishBalanceStableSec !== null) {
+    finishBalanceStableSec = Math.min(finishBalanceStableSec, 0.15)
   }
 
   return {

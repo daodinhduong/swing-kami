@@ -115,81 +115,94 @@ export async function generateBilingualCoachAdvice(
     'Return strict JSON with keys "vi" and "ja", each containing: { "summary": string (1-2 clear, honest sentences in everyday language), "strengths": string[] (1-2 real strong points, no numbers), "priorityFixes": string[] (2-3 concrete flaws explained in plain body-feel language, worst first), "drills": string[] (2 simple, easy-to-feel drills they can try on the very next ball) }.',
   ].join(' ')
 
-  const model = (process.env.GEMINI_MODEL || 'gemini-flash-latest').trim()
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 8000)
-  const startedAt = Date.now()
+  const envModel = (process.env.GEMINI_MODEL || '').trim()
+  const modelQueue = Array.from(
+    new Set([
+      ...(envModel ? [envModel] : []),
+      'gemini-3.1-flash-lite',
+      'gemini-3.5-flash-lite',
+    ]),
+  )
 
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+  const requestBody = JSON.stringify({
+    contents: [
       {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: `${systemPrompt}\n\nSwing analysis JSON:\n${JSON.stringify(payloadSummary)}`,
-                },
-              ],
-            },
-          ],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.4,
+        role: 'user',
+        parts: [
+          {
+            text: `${systemPrompt}\n\nSwing analysis JSON:\n${JSON.stringify(payloadSummary)}`,
           },
-        }),
+        ],
       },
-    )
+    ],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.4,
+    },
+  })
 
-    const elapsedMs = Date.now() - startedAt
+  for (const model of modelQueue) {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 8000)
+    const startedAt = Date.now()
 
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '')
-      console.warn(
-        `[SwingKami LLM] Gemini HTTP ${res.status} (${elapsedMs}ms) -> fallback rule_based. Detail:`,
-        errBody.slice(0, 400),
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: requestBody,
+        },
       )
-      return { ...fallback, source: 'rule_based' }
+
+      const elapsedMs = Date.now() - startedAt
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '')
+        console.warn(
+          `[SwingKami LLM] ${model} HTTP ${res.status} (${elapsedMs}ms) -> trying next fallback. Detail:`,
+          errBody.slice(0, 300),
+        )
+        continue
+      }
+
+      const data = (await res.json()) as any
+      const usage = data?.usageMetadata
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text
+
+      console.info(
+        `[SwingKami LLM] ${model} OK in ${elapsedMs}ms | tokens:`,
+        usage ? JSON.stringify(usage) : 'n/a',
+      )
+
+      if (!rawText) {
+        console.warn(`[SwingKami LLM] ${model} empty text response -> trying next fallback.`)
+        continue
+      }
+
+      const parsed = JSON.parse(rawText) as { vi?: StructuredAdvice; ja?: StructuredAdvice }
+      if (!parsed?.vi?.summary || !parsed?.ja?.summary) {
+        console.warn(`[SwingKami LLM] ${model} missing vi/ja summary in JSON -> trying next fallback.`)
+        continue
+      }
+
+      return {
+        vi: parsed.vi,
+        ja: parsed.ja,
+        source: 'llm',
+      }
+    } catch (err) {
+      const elapsedMs = Date.now() - startedAt
+      console.warn(
+        `[SwingKami LLM] ${model} failed after ${elapsedMs}ms -> trying next fallback:`,
+        err instanceof Error ? err.message : String(err),
+      )
+    } finally {
+      clearTimeout(timeout)
     }
-
-    const data = (await res.json()) as any
-    const usage = data?.usageMetadata
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text
-
-    console.info(
-      `[SwingKami LLM] Gemini OK in ${elapsedMs}ms | tokens:`,
-      usage ? JSON.stringify(usage) : 'n/a',
-    )
-
-    if (!rawText) {
-      console.warn('[SwingKami LLM] Empty text response -> fallback rule_based.')
-      return { ...fallback, source: 'rule_based' }
-    }
-
-    const parsed = JSON.parse(rawText) as { vi?: StructuredAdvice; ja?: StructuredAdvice }
-    if (!parsed?.vi?.summary || !parsed?.ja?.summary) {
-      console.warn('[SwingKami LLM] Missing vi/ja summary in JSON -> fallback rule_based.')
-      return { ...fallback, source: 'rule_based' }
-    }
-
-    return {
-      vi: parsed.vi,
-      ja: parsed.ja,
-      source: 'llm',
-    }
-  } catch (err) {
-    const elapsedMs = Date.now() - startedAt
-    console.warn(
-      `[SwingKami LLM] Request failed after ${elapsedMs}ms -> fallback rule_based:`,
-      err instanceof Error ? err.message : String(err),
-    )
-    return { ...fallback, source: 'rule_based' }
-  } finally {
-    clearTimeout(timeout)
   }
+
+  return { ...fallback, source: 'rule_based' }
 }

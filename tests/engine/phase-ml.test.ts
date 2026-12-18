@@ -120,6 +120,28 @@ describe('Phase ML Feature Extractor & Viterbi Decoder', () => {
     expect(decoded.avgConfidence).toBeGreaterThan(0.5)
   })
 
+  it('keeps P8 Finish anchored within ~1s after P7 instead of drifting onto late post-swing walking frames', () => {
+    const T = 18
+    const numClasses = 9
+    // 200ms per frame (0ms .. 3400ms)
+    const timestampsMs = Array.from({ length: T }, (_, i) => i * 200)
+    const logits = new Float32Array(T * numClasses).fill(0)
+    for (let t = 0; t < T; t++) logits[t * numClasses] = 2.0
+
+    // P1..P7 at frames 1..7 (200ms .. 1400ms)
+    for (let k = 0; k < 7; k++) {
+      logits[(k + 1) * numClasses + (k + 1)] = 6.0
+    }
+    // Real P8 Finish at frame 9 (1800ms, +400ms after P7)
+    logits[9 * numClasses + 8] = 5.5
+    // Slightly higher noisy P8 spike at frame 17 (3400ms, +2000ms after P7 — walking toward camera!)
+    logits[17 * numClasses + 8] = 6.2
+
+    const decoded = decodeMonotonicPhases(logits, T, numClasses, timestampsMs)
+    expect(decoded).not.toBeNull()
+    expect(decoded!.indices[7]).toBe(9)
+  })
+
   it('detects multiple swings from ONNX logits and bounds each window by P1_address and P8_finish', () => {
     // 80 coarse frames at 5fps (200ms/frame -> 16 seconds)
     const T = 80
