@@ -168,8 +168,10 @@ export function evaluateProSimilarity(
     if (count === 0) continue
 
     const rmsZ = Math.sqrt(sumSqZ / count)
+    // Strict Gaussian similarity against GolfDB Pro distribution:
+    // rmsZ <= 0.12 -> 100%, rmsZ = 0.45 -> ~85%, rmsZ = 0.70 -> ~61%, rmsZ = 1.0 -> ~32%
     const similarity = Math.round(
-      100 * Math.exp(-0.5 * Math.pow(Math.max(0, rmsZ - 0.35) / 1.1, 2)),
+      100 * Math.exp(-0.5 * Math.pow(Math.max(0, rmsZ - 0.12) / 0.58, 2)),
     )
     const clamped = Math.min(100, Math.max(0, similarity))
     phaseScores[phase] = clamped

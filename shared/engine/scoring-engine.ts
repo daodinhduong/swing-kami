@@ -81,20 +81,20 @@ function computeScoreRatio(
 
   const deviation = value < range.min ? range.min - value : value - range.max
 
-  // Domain-specific tolerance spans where score decays to 0 (calibrated for monocular pose noise)
+  // Domain-specific tolerance spans where score decays to 0 (strict enough to surface real flaws)
   const maxToleranceByCriterion: Record<CriterionId, number> = {
     '1.1_spine_angle': 12,
     '1.2_knee_flex': 14,
     '1.3_head_neck_arms_setup': 12,
-    '2.1_neck_turn': 20,
-    '2.2_head_stability': 18,
+    '2.1_neck_turn': 16,
+    '2.2_head_stability': 12,
     '2.3_anti_early_head_lift': 8,
-    '3.1_shoulder_turn': 32,
-    '3.2_hip_xfactor': 22,
+    '3.1_shoulder_turn': 22,
+    '3.2_hip_xfactor': 15,
     '3.3_maintain_spine_angle': 9,
-    '4.1_lead_arm_extension': 28,
-    '4.2_impact_posture': 22,
-    '4.3_tempo': 1.1,
+    '4.1_lead_arm_extension': 20,
+    '4.2_impact_posture': 16,
+    '4.3_tempo': 0.9,
     '5.1_weight_shift_finish': 26,
     '5.2_finish_balance': 0.45,
   }
@@ -272,7 +272,7 @@ export function evaluateSwingScore(
     headStability &&
     headStability.status !== 'unavailable' &&
     headStability.measuredValue !== null &&
-    headStability.measuredValue > headStability.targetRange.max + 8
+    headStability.measuredValue > headStability.targetRange.max + 7
   ) {
     majorFaults.push({
       id: 'head_sway',
