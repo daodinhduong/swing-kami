@@ -6,8 +6,8 @@ import type { CategoryScore, CriterionScore, MajorFault } from '../../../shared/
 const props = defineProps<{
   frames: PhaseFrameData[]
   categories: CategoryScore[]
+  totalScore?: number
   majorFaults?: MajorFault[]
-  totalDeduction?: number
   phaseScores?: Partial<Record<SwingPhase, number>>
   detectorSource?: 'ml_onnx' | 'rule_kinematic'
   detectorConfidence?: number | null
@@ -61,24 +61,86 @@ function formatFaultLabel(fault: MajorFault): string {
 interface PhaseDiagnosis {
   phase: SwingPhase
   phaseScore: number | null
+  deductedPts: number
   faults: MajorFault[]
-  penalty: number
   measuredCriteria: CriterionScore[]
   failedCriteria: CriterionScore[]
   passedCriteria: CriterionScore[]
   isLowProForm: boolean
   hasIssues: boolean
-  issueCount: number
   fixes: string[]
 }
+
+const totalLostPoints = computed(() => {
+  if (typeof props.totalScore === 'number') {
+    return Math.max(0, Math.round(100 - props.totalScore))
+  }
+  return 0
+})
+
+// Distribute total lost points (100 - totalScore) across the 8 phases proportionally
+// to each phase's Pro-form deficit + biomechanical criteria shortfall, using largest-remainder
+// rounding so the 8 phase deductions ALWAYS sum to exact (100 - totalScore).
+const phaseDeductions = computed(() => {
+  const result = new Map<SwingPhase, number>()
+  const totalLost = totalLostPoints.value
+  const activePhases = orderedFrames.value.length
+    ? orderedFrames.value.map((f) => f.phase)
+    : [...SWING_PHASES]
+
+  if (totalLost <= 0 || activePhases.length === 0) {
+    for (const phase of SWING_PHASES) result.set(phase, 0)
+    return result
+  }
+
+  const weights = new Map<SwingPhase, number>()
+  let weightSum = 0
+
+  for (const phase of activePhases) {
+    const rawPro = props.phaseScores?.[phase]
+    const proDeficit = typeof rawPro === 'number' ? Math.max(0, 100 - rawPro) : 0
+
+    let bioDeficit = 0
+    for (const c of allCriteria.value) {
+      if (c.status === 'unavailable' || !c.phases.includes(phase)) continue
+      const share = Math.max(0, c.effectiveMaxPoints - c.score) / Math.max(1, c.phases.length)
+      bioDeficit += share
+    }
+
+    const w =
+      typeof rawPro === 'number'
+        ? proDeficit * 0.6 + bioDeficit * 2.5
+        : bioDeficit
+    weights.set(phase, w)
+    weightSum += w
+  }
+
+  const exactShares = activePhases.map((phase) => {
+    const w = weights.get(phase) ?? 0
+    const exact = weightSum > 0 ? (w / weightSum) * totalLost : totalLost / activePhases.length
+    const floored = Math.floor(exact)
+    return { phase, floored, remainder: exact - floored }
+  })
+
+  let remaining = totalLost - exactShares.reduce((s, item) => s + item.floored, 0)
+  const sortedByRem = [...exactShares].sort((a, b) => b.remainder - a.remainder)
+  for (let i = 0; i < sortedByRem.length && remaining > 0; i++) {
+    sortedByRem[i]!.floored += 1
+    remaining -= 1
+  }
+
+  for (const phase of SWING_PHASES) result.set(phase, 0)
+  for (const item of exactShares) result.set(item.phase, item.floored)
+  return result
+})
 
 const diagnosisByPhase = computed(() => {
   const map = new Map<SwingPhase, PhaseDiagnosis>()
   for (const phase of SWING_PHASES) {
     const faults = faultsByPhase.value.get(phase) ?? []
-    const penalty = faults.reduce((sum, f) => sum + f.penalty, 0)
     const rawScore = props.phaseScores?.[phase]
     const phaseScore = typeof rawScore === 'number' ? rawScore : null
+    const deductedPts = phaseDeductions.value.get(phase) ?? 0
 
     const measuredCriteria = allCriteria.value.filter(
       (c) => c.phases.includes(phase) && c.status !== 'unavailable',
@@ -101,27 +163,23 @@ const diagnosisByPhase = computed(() => {
       const fixDir = dir === 'low' ? 'low' : 'high'
       fixSet.add(t(`criterionFix.${getCriterionKey(crit.id)}.${fixDir}`))
     }
-    if (isLowProForm && fixSet.size === 0) {
+    if ((isLowProForm || deductedPts >= 4) && fixSet.size === 0) {
       fixSet.add(t(`phaseProCue.${phase}`))
     }
 
-    const hasIssues = faults.length > 0 || failedCriteria.length > 0 || isLowProForm
-    const issueCount =
-      faults.length +
-      failedCriteria.length +
-      (faults.length === 0 && failedCriteria.length === 0 && isLowProForm ? 1 : 0)
+    const hasIssues =
+      faults.length > 0 || failedCriteria.length > 0 || isLowProForm || deductedPts >= 4
 
     map.set(phase, {
       phase,
       phaseScore,
+      deductedPts,
       faults,
-      penalty,
       measuredCriteria,
       failedCriteria,
       passedCriteria,
       isLowProForm,
       hasIssues,
-      issueCount,
       fixes: Array.from(fixSet).slice(0, 4),
     })
   }
@@ -139,13 +197,19 @@ function scoreBadgeClass(score: number): string {
 }
 
 function cardBorderClass(diag: PhaseDiagnosis): string {
-  if (diag.faults.length > 0 || (diag.phaseScore !== null && diag.phaseScore < 55)) {
+  if (diag.deductedPts >= 6 || diag.faults.length > 0 || (diag.phaseScore !== null && diag.phaseScore < 55)) {
     return 'bg-rose-950/20 border-rose-500/55 hover:border-rose-400'
   }
-  if (diag.hasIssues) {
+  if (diag.hasIssues || diag.deductedPts >= 3) {
     return 'bg-amber-950/15 border-amber-500/45 hover:border-amber-400'
   }
   return 'bg-slate-950 border-slate-800 hover:border-emerald-500/60'
+}
+
+function deductionBadgeClass(pts: number): string {
+  if (pts >= 6) return 'bg-rose-600/95 text-white'
+  if (pts >= 3) return 'bg-amber-500/90 text-slate-950'
+  return 'bg-slate-800/90 text-slate-200 border border-slate-600/70'
 }
 
 const selectedIdx = ref<number | null>(null)
@@ -290,10 +354,10 @@ const measuredCriteriaCount = computed(
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <span
-            v-if="totalDeduction && totalDeduction > 0"
+            v-if="totalLostPoints > 0"
             class="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-[11px] font-bold font-mono text-rose-300"
           >
-            {{ $t('majorFault.deductionBadge', { pts: totalDeduction }) }}
+            {{ $t('majorFault.deductionBadge', { pts: totalLostPoints }) }}
           </span>
           <span class="text-[11px] text-slate-400 hidden sm:inline">{{ $t('report.tapToZoom') }}</span>
         </div>
@@ -325,7 +389,7 @@ const measuredCriteriaCount = computed(
               P{{ idx + 1 }}
             </span>
 
-            <!-- Top-right: BOTH Pro % score AND fault deduction badge when present -->
+            <!-- Top-right: Phase deduction from 100 (exact sum = 100 - totalScore) + Pro % -->
             <div class="absolute top-1.5 right-1.5 flex items-center gap-1">
               <span
                 v-if="getDiagnosis(frame.phase).phaseScore !== null"
@@ -335,10 +399,11 @@ const measuredCriteriaCount = computed(
                 {{ getDiagnosis(frame.phase).phaseScore }}%
               </span>
               <span
-                v-if="getDiagnosis(frame.phase).penalty > 0"
-                class="px-1.5 py-0.5 rounded-md bg-rose-600/95 text-white text-[10px] font-bold font-mono shadow-sm"
+                v-if="getDiagnosis(frame.phase).deductedPts > 0"
+                class="px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono shadow-sm"
+                :class="deductionBadgeClass(getDiagnosis(frame.phase).deductedPts)"
               >
-                {{ $t('majorFault.deductionBadge', { pts: getDiagnosis(frame.phase).penalty }) }}
+                {{ $t('majorFault.deductionBadge', { pts: getDiagnosis(frame.phase).deductedPts }) }}
               </span>
             </div>
 
@@ -358,10 +423,9 @@ const measuredCriteriaCount = computed(
                 <div
                   v-for="fault in getDiagnosis(frame.phase).faults.slice(0, 2)"
                   :key="`${fault.id}-${fault.phase ?? ''}`"
-                  class="flex items-start justify-between gap-1 text-[10px] leading-snug text-rose-200/95"
+                  class="text-[10px] leading-snug text-rose-200/95 line-clamp-2"
                 >
-                  <span class="line-clamp-2">• {{ formatFaultLabel(fault) }}</span>
-                  <span class="shrink-0 font-mono font-bold text-rose-400">-{{ fault.penalty }}</span>
+                  • {{ formatFaultLabel(fault) }}
                 </div>
               </div>
 
@@ -423,12 +487,7 @@ const measuredCriteriaCount = computed(
           :key="fault.id"
           class="space-y-0.5"
         >
-          <div class="flex items-center justify-between gap-2 text-xs">
-            <span class="text-rose-100 font-medium">• {{ $t(`majorFault.${fault.id}`) }}</span>
-            <span class="font-mono font-bold text-rose-400">
-              {{ $t('majorFault.deductionBadge', { pts: fault.penalty }) }}
-            </span>
-          </div>
+          <div class="text-xs text-rose-100 font-medium">• {{ $t(`majorFault.${fault.id}`) }}</div>
           <p class="text-[11px] text-emerald-300/90 pl-3">
             → {{ $t(`majorFaultFix.${fault.id}`) }}
           </p>
@@ -479,10 +538,11 @@ const measuredCriteriaCount = computed(
                 {{ $t('phaseCoach.proFormLabel') }}: {{ selectedDiagnosis.phaseScore }}%
               </span>
               <span
-                v-if="selectedDiagnosis.penalty > 0"
-                class="px-1.5 py-0.2 rounded bg-rose-600/90 text-white font-mono font-bold text-[10px]"
+                v-if="selectedDiagnosis.deductedPts > 0"
+                class="px-1.5 py-0.2 rounded font-mono font-bold text-[10px]"
+                :class="deductionBadgeClass(selectedDiagnosis.deductedPts)"
               >
-                {{ $t('majorFault.deductionBadge', { pts: selectedDiagnosis.penalty }) }}
+                {{ $t('majorFault.deductionBadge', { pts: selectedDiagnosis.deductedPts }) }}
               </span>
             </div>
           </div>
@@ -555,24 +615,22 @@ const measuredCriteriaCount = computed(
                   }}
                 </h3>
                 <span
-                  v-if="selectedDiagnosis.penalty > 0"
-                  class="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-[11px] font-mono font-bold text-rose-300"
+                  v-if="selectedDiagnosis.deductedPts > 0"
+                  class="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold"
+                  :class="deductionBadgeClass(selectedDiagnosis.deductedPts)"
                 >
-                  {{ $t('majorFault.deductionBadge', { pts: selectedDiagnosis.penalty }) }}
+                  {{ $t('majorFault.deductionBadge', { pts: selectedDiagnosis.deductedPts }) }}
                 </span>
               </div>
 
-              <!-- Major faults in this phase -->
+              <!-- Detected faults in this phase (coaching indicators) -->
               <div v-if="selectedDiagnosis.faults.length > 0" class="space-y-1.5">
                 <div
                   v-for="fault in selectedDiagnosis.faults"
                   :key="`lb-f-${fault.id}-${fault.phase ?? ''}`"
-                  class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-rose-950/55 border border-rose-500/35 text-xs"
+                  class="px-2.5 py-1.5 rounded-lg bg-rose-950/55 border border-rose-500/35 text-xs text-rose-100 font-medium"
                 >
-                  <span class="text-rose-100 font-medium">⚠️ {{ formatFaultLabel(fault) }}</span>
-                  <span class="shrink-0 font-mono font-bold text-rose-300">
-                    {{ $t('majorFault.deductionBadge', { pts: fault.penalty }) }}
-                  </span>
+                  ⚠️ {{ formatFaultLabel(fault) }}
                 </div>
               </div>
 

@@ -210,9 +210,8 @@ describe('GolfDB Pro Similarity & Blended Scoring', () => {
     expect(flawed.majorFaults?.map((f) => f.id)).toEqual(
       expect.arrayContaining(['arms_first_sequence', 'over_the_top', 'weak_core_phase']),
     )
-    expect(flawed.totalDeduction).toBe(17)
-    expect(flawed.totalScore).toBeLessThanOrEqual(84)
-    expect(flawed.gradeTier).not.toBe('excellent')
+    expect(flawed.totalDeduction).toBe(0)
+    expect(flawed.totalScore).toBe(Math.round(base.totalScore * 0.5 + 80 * 0.5))
     const finishCat = flawed.categories.find((c) => c.id === 'balance_finish')!
     expect(finishCat.percentage).toBeLessThanOrEqual(69)
   })

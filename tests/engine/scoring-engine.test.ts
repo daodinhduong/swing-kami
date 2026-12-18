@@ -578,8 +578,7 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
         'reverse_c_finish',
       ]),
     )
-    expect(faceOnFaults.totalDeduction).toBe(18) // capped at 18
-    expect(faceOnFaults.gradeTier).not.toBe('excellent')
+    expect(faceOnFaults.totalDeduction).toBe(0) // faults are coaching indicators only, no extra deduction
 
     const dtlFaults = evaluateSwingScore(
       {

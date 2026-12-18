@@ -411,23 +411,18 @@ export function evaluateSwingScore(
     }
   }
 
-  // Sort ALL detected faults by severity (highest penalty first) so top issues always appear first
+  // Sort ALL detected faults by severity (highest first) so top issues always appear first.
+  // Faults are surfaced as per-phase coaching indicators without extra stacked point deductions;
+  // totalScore comes directly from the transparent base formula (biomechanics + Pro similarity).
   majorFaults.sort((a, b) => b.penalty - a.penalty)
 
-  const totalDeduction = Math.min(
-    18,
-    majorFaults.reduce((sum, f) => sum + f.penalty, 0),
-  )
+  const totalDeduction = 0
 
   const rawTotalScore = proSimilarity
     ? Math.round(biomechanicalScore * bioWeight + proSimilarity.overallSimilarity * proWeight)
     : biomechanicalScore
 
-  let totalScore = Math.min(100, Math.max(0, rawTotalScore - totalDeduction))
-  // Grade ceiling: a swing with a severe fault (penalty >= 5) cannot receive 'excellent' (85+)
-  if (majorFaults.some((f) => f.penalty >= 5) && totalScore >= 85) {
-    totalScore = 84
-  }
+  const totalScore = Math.min(100, Math.max(0, rawTotalScore))
 
   // Pass 5: Summarize into 4 intuitive Skill Pillars (Posture, Power, Control, Rhythm)
   const catPct = (id: CategoryId) => categories.find((c) => c.id === id)?.percentage ?? 0

@@ -41,9 +41,6 @@ const measuredAngleCount = computed(() => {
 })
 
 const phaseGalleryRef = ref<{ openByPhase: (phase: SwingPhase) => void } | null>(null)
-function handleSelectPhase(phase: SwingPhase) {
-  phaseGalleryRef.value?.openByPhase(phase)
-}
 
 // Detailed breakdown panels below the 8 phase images are collapsed by default
 const openPanels = reactive({
@@ -86,22 +83,20 @@ async function handleDelete() {
       <span>{{ new Date(report.createdAt).toLocaleString(locale === 'ja' ? 'ja-JP' : 'vi-VN') }}</span>
     </div>
 
-    <!-- Block 2: Scorecard with transparent score breakdown -->
+    <!-- Block 2: Clean Scorecard -->
     <ReportScoreCard
       :total-score="report.totalScore"
       :grade-tier="report.gradeTier"
       :summary="activeAdvice.summary"
-      :scoring="report.scoring"
-      @select-phase="handleSelectPhase"
     />
 
-    <!-- Block 3: 8 Phase Images with unified Pro %, Faults, Angle Issues & Per-Phase Fixes -->
+    <!-- Block 3: 8 Phase Images with per-phase point deductions, diagnosis & fixes -->
     <ReportPhaseGallery
       ref="phaseGalleryRef"
       :frames="report.frames"
       :categories="report.scoring.categories"
+      :total-score="report.totalScore"
       :major-faults="report.scoring.majorFaults"
-      :total-deduction="report.scoring.totalDeduction"
       :phase-scores="report.scoring.proSimilarity?.phaseScores"
       :detector-source="activeDetectorSource"
       :detector-confidence="activeDetectorConfidence"
