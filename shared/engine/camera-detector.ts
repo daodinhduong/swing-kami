@@ -20,9 +20,10 @@ export interface CameraDetectionResult {
  * Face-On (front view) or Down-The-Line (DTL / rear target-line view)
  * using shoulder/hip geometry from MediaPipe Pose landmarks.
  */
-export function detectCameraView(addressSample: PoseSample): CameraDetectionResult {
+export function detectCameraView(addressSample: PoseSample, aspectRatio = 1): CameraDetectionResult {
   const lm = addressSample.landmarks2d
   const world = addressSample.worldLandmarks3d
+  const safeAspect = Number.isFinite(aspectRatio) && aspectRatio > 0.1 && aspectRatio < 5 ? aspectRatio : 1
 
   const ls = lm[LEFT_SHOULDER]
   const rs = lm[RIGHT_SHOULDER]
@@ -35,8 +36,11 @@ export function detectCameraView(addressSample: PoseSample): CameraDetectionResu
     const midHipY = (lh.y + rh.y) / 2
     const midShoulderX = (ls.x + rs.x) / 2
     const midHipX = (lh.x + rh.x) / 2
-    const torsoHeight = Math.max(0.05, Math.hypot(midShoulderX - midHipX, midShoulderY - midHipY))
-    const shoulderWidth = Math.abs(rs.x - ls.x)
+    const torsoHeight = Math.max(
+      0.05,
+      Math.hypot((midShoulderX - midHipX) * safeAspect, midShoulderY - midHipY),
+    )
+    const shoulderWidth = Math.abs(rs.x - ls.x) * safeAspect
     widthRatio = shoulderWidth / torsoHeight
   }
 
@@ -141,4 +145,48 @@ export function detectHandednessFromPhases(
     handedness: reachX > 0 ? 'right' : 'left',
     confidence: Number(Math.min(0.9, 0.55 + Math.abs(reachX) * 2.5).toFixed(2)),
   }
+}
+
+/**
+ * Resolves final golfer handedness by combining physical skeleton geometry,
+ * user profile hint, and ONNX dual-orientation confidences.
+ * Strong geometric evidence (confidence >= 0.70) takes precedence so portrait
+ * framing or OOD ONNX softmax noise never flips a right-handed golfer to left-handed.
+ */
+export function resolveHandednessCandidate(params: {
+  rightConf: number
+  leftConf: number
+  geo: HandednessDetectionResult | null
+  handednessHint?: Handedness
+}): Handedness {
+  const { rightConf, leftConf, geo, handednessHint } = params
+  const hint: Handedness = handednessHint ?? 'right'
+
+  // 1. Strong geometry (>= 0.70) OR geometry agreeing with user profile hint wins
+  // unless its corresponding ONNX run completely collapsed
+  if (geo && (geo.confidence >= 0.7 || geo.handedness === hint)) {
+    const geoConf = geo.handedness === 'right' ? rightConf : leftConf
+    const oppConf = geo.handedness === 'right' ? leftConf : rightConf
+    const geoCollapsed = geoConf < 0.15 && oppConf > geoConf + 0.25
+    if (!geoCollapsed) {
+      return geo.handedness
+    }
+  }
+
+  // 2. Moderate geometry agrees with ONNX margin
+  if (geo) {
+    const geoConf = geo.handedness === 'right' ? rightConf : leftConf
+    const oppConf = geo.handedness === 'right' ? leftConf : rightConf
+    if (geoConf >= oppConf - 0.08) {
+      return geo.handedness
+    }
+  }
+
+  // 3. Fallback to profile hint unless opposite ONNX confidence is clearly higher (+0.10)
+  const hintConf = hint === 'right' ? rightConf : leftConf
+  const altConf = hint === 'right' ? leftConf : rightConf
+  if (altConf > hintConf + 0.1) {
+    return hint === 'right' ? 'left' : 'right'
+  }
+  return hint
 }

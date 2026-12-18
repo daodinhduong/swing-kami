@@ -44,11 +44,12 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const { clubType, cameraView, handedness, goalOrIssue, metrics, frames, useLlmAdvice } = parsed.data
+  const { clubType, cameraView, handedness, videoAspectRatio, goalOrIssue, metrics, frames, useLlmAdvice } = parsed.data
   const effectiveHandedness = handedness ?? profile.handedness
+  const safeAspectRatio = videoAspectRatio ?? 1
 
   // 1. Deterministic server-side verification of the 100-point score (< 5ms)
-  const proSimilarity = evaluateProSimilarity(frames, effectiveHandedness, cameraView)
+  const proSimilarity = evaluateProSimilarity(frames, effectiveHandedness, cameraView, undefined, safeAspectRatio)
   const scoring = evaluateSwingScore(
     metrics,
     profile,

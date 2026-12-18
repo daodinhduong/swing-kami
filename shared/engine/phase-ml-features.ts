@@ -41,6 +41,7 @@ function getJoint(lm: Landmark2D[], idx: number, fallbackX = 0.5, fallbackY = 0.
 export function extractPhaseFeatureMatrix(
   samples: PoseSample[],
   handedness: Handedness = 'right',
+  aspectRatio = 1,
 ): Float32Array {
   const T = samples.length
   const out = new Float32Array(T * PHASE_ML_FEATURE_DIM)
@@ -48,6 +49,8 @@ export function extractPhaseFeatureMatrix(
 
   const isRight = handedness === 'right'
   const xSign = isRight ? 1 : -1
+  // Normalize horizontal coordinates into isotropic 1:1 space (matching 160x160 GolfDB training frames)
+  const safeAspect = Number.isFinite(aspectRatio) && aspectRatio > 0.1 && aspectRatio < 5 ? aspectRatio : 1
 
   // Canonical joint indices ordered as:
   // 0: lead_shoulder, 1: trail_shoulder, 2: lead_elbow, 3: trail_elbow,
@@ -92,7 +95,7 @@ export function extractPhaseFeatureMatrix(
     const midHipX = (lh.x + rh.x) / 2
     const midHipY = (lh.y + rh.y) / 2
 
-    const rawTorsoH = Math.hypot(midShoulderX - midHipX, midShoulderY - midHipY)
+    const rawTorsoH = Math.hypot((midShoulderX - midHipX) * safeAspect, midShoulderY - midHipY)
     const torsoH = rawTorsoH >= 0.03 ? rawTorsoH : 0.25
 
     const frameJoints: Array<{ x: number; y: number }> = []
@@ -100,7 +103,7 @@ export function extractPhaseFeatureMatrix(
 
     for (let j = 0; j < jointIndices.length; j++) {
       const pt = getJoint(lm, jointIndices[j]!, midHipX, midHipY)
-      const rx = clamp(((pt.x - midHipX) / torsoH) * xSign, -4, 4)
+      const rx = clamp((((pt.x - midHipX) * safeAspect) / torsoH) * xSign, -4, 4)
       const ry = clamp((pt.y - midHipY) / torsoH, -4, 4)
       frameJoints.push({ x: rx, y: ry })
       out[baseOffset + j * 2] = rx
@@ -119,7 +122,7 @@ export function extractPhaseFeatureMatrix(
     const trailArmAngleDeg =
       (Math.atan2(Math.abs(trailWrist.x - trailShoulder.x), trailWrist.y - trailShoulder.y) * 180) / Math.PI
 
-    const spineDx = Math.abs(midShoulderX - midHipX)
+    const spineDx = Math.abs(midShoulderX - midHipX) * safeAspect
     const spineDy = Math.abs(midHipY - midShoulderY)
     const spineTiltDeg = spineDy > 0.001 ? (Math.atan2(spineDx, spineDy) * 180) / Math.PI : 0
 

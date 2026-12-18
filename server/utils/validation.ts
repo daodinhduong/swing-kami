@@ -37,6 +37,19 @@ export const extractedMetricsSchema = z.object({
   neckTurnRelativeDeg: z.number().nullable(),
   headLateralSwayPct: z.number().nullable(),
   headVerticalBobPct: z.number().nullable(),
+  headSwayPhase: z
+    .enum([
+      'p1_address',
+      'p2_takeaway',
+      'p3_backswing',
+      'p4_top',
+      'p5_downswing',
+      'p6_impact',
+      'p7_follow_through',
+      'p8_finish',
+    ])
+    .nullable()
+    .optional(),
   headPitchDeltaImpactDeg: z.number().nullable(),
   shoulderTurnTopDeg: z.number().nullable(),
   hipRotationTopDeg: z.number().nullable(),
@@ -93,6 +106,7 @@ export const createSessionSchema = z.object({
   clubType: clubTypeSchema,
   cameraView: cameraViewSchema,
   handedness: z.enum(['right', 'left']).optional(),
+  videoAspectRatio: z.number().min(0.2).max(5).optional(),
   goalOrIssue: z
     .enum(['fix_slice', 'fix_hook', 'increase_distance', 'keep_head_steady', 'general_consistency'])
     .nullable()

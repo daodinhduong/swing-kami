@@ -105,6 +105,7 @@ export function evaluateProSimilarity(
   handedness: Handedness,
   cameraView: CameraView,
   referenceOverride?: GolfDbProReference,
+  aspectRatio = 1,
 ): ProSimilarityResult | null {
   const ref = referenceOverride ?? (golfdbProReference as GolfDbProReference)
   if (!ref || !Array.isArray(ref.featureIndices) || ref.featureIndices.length === 0) {
@@ -137,6 +138,7 @@ export function evaluateProSimilarity(
   const flatFeatures = extractPhaseFeatureMatrix(
     orderedFrames.map((item) => item.sample),
     handedness,
+    aspectRatio,
   )
 
   const phaseScores: Partial<Record<SwingPhase, number>> = {}

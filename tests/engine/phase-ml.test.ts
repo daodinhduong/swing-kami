@@ -69,6 +69,26 @@ describe('Phase ML Feature Extractor & Viterbi Decoder', () => {
     }
   })
 
+  it('produces identical isotropic features for 9:16 portrait vs 1:1 square framing when aspectRatio is provided', () => {
+    const aspect = 9 / 16
+    const squareSeq = [buildPose(0), buildPose(100), buildPose(200)]
+    // Stretch X coordinates around 0.5 by 1/aspect (simulating recording the same golfer in 9:16 portrait)
+    const portraitSeq: PoseSample[] = squareSeq.map((s) => ({
+      timestampMs: s.timestampMs,
+      landmarks2d: s.landmarks2d.map((pt) => ({
+        ...pt,
+        x: 0.5 + (pt.x - 0.5) / aspect,
+      })),
+    }))
+
+    const featSquare = extractPhaseFeatureMatrix(squareSeq, 'right', 1)
+    const featPortrait = extractPhaseFeatureMatrix(portraitSeq, 'right', aspect)
+
+    for (let i = 0; i < featSquare.length; i++) {
+      expect(featPortrait[i]!).toBeCloseTo(featSquare[i]!, 4)
+    }
+  })
+
   it('decodes strict monotonic P1..P8 indices via Viterbi even with out-of-order noise spike', () => {
     const T = 16
     const numClasses = 9

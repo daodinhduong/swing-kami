@@ -3,7 +3,7 @@ import { extractMetricsFromPhases } from '../../shared/engine/angle-calculator'
 import { evaluateSwingScore } from '../../shared/engine/scoring-engine'
 import { generateRuleBasedAdvice } from '../../shared/engine/rule-advice'
 import { detectEightPhases, detectSwingWindows } from '../../shared/engine/phase-detector'
-import { detectCameraView, detectHandednessFromPhases } from '../../shared/engine/camera-detector'
+import { detectCameraView, detectHandednessFromPhases, resolveHandednessCandidate } from '../../shared/engine/camera-detector'
 import { SWING_PHASES } from '../../shared/types/pose'
 import type { ExtractedSwingMetrics, Landmark2D, PoseSample } from '../../shared/types/pose'
 import type { PlayerProfileInput } from '../../shared/types/profile'
@@ -598,5 +598,62 @@ describe('SwingKami Scoring Engine (BRD v1.3)', () => {
     const advice = generateRuleBasedAdvice(faceOnFaults, profile)
     expect(advice.vi.priorityFixes.length).toBeGreaterThanOrEqual(2)
     expect(advice.ja.priorityFixes.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('prevents ONNX softmax noise from flipping handedness against skeleton geometry and removes neck/shoulder rubric contradiction', () => {
+    // Strong right-handed geometry must NOT be flipped by +0.05 noisy leftConf
+    expect(
+      resolveHandednessCandidate({
+        rightConf: 0.38,
+        leftConf: 0.44,
+        geo: { handedness: 'right', confidence: 0.92 },
+        handednessHint: 'right',
+      }),
+    ).toBe('right')
+
+    // Moderate geometry agreeing with profile hint also stays 'right'
+    expect(
+      resolveHandednessCandidate({
+        rightConf: 0.35,
+        leftConf: 0.45,
+        geo: { handedness: 'right', confidence: 0.64 },
+        handednessHint: 'right',
+      }),
+    ).toBe('right')
+
+    // Genuine left-handed geometry overrides a default 'right' profile hint
+    expect(
+      resolveHandednessCandidate({
+        rightConf: 0.32,
+        leftConf: 0.41,
+        geo: { handedness: 'left', confidence: 0.9 },
+        handednessHint: 'right',
+      }),
+    ).toBe('left')
+
+    // Full 90° shoulder turn while keeping eyes steady on ball (10° head turn -> 80° neck separation) must pass BOTH criteria
+    const steadyEyePro = evaluateSwingScore(
+      {
+        ...sampleMetrics,
+        shoulderTurnTopDeg: 90,
+        hipRotationTopDeg: 48,
+        xFactorTopDeg: 42,
+        neckTurnRelativeDeg: 80,
+      },
+      {
+        gender: 'male',
+        age: 32,
+        heightCm: 175,
+        weightKg: 72,
+        handedness: 'right',
+        skillLevel: 'intermediate',
+        injuries: [],
+        preferredLang: 'vi',
+      },
+      { clubType: 'iron_7', cameraView: 'face_on' },
+    )
+    const criteria = steadyEyePro.categories.flatMap((c) => c.criteria)
+    expect(criteria.find((c) => c.id === '3.1_shoulder_turn')?.status).toBe('pass')
+    expect(criteria.find((c) => c.id === '2.1_neck_turn')?.status).toBe('pass')
   })
 })

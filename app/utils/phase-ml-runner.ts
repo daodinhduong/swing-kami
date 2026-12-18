@@ -1,4 +1,4 @@
-import { detectCameraView, detectHandednessFromPhases } from '../../shared/engine/camera-detector'
+import { detectCameraView, detectHandednessFromPhases, resolveHandednessCandidate } from '../../shared/engine/camera-detector'
 import { detectEightPhases, detectSwingWindows } from '../../shared/engine/phase-detector'
 import { extractPhaseFeatureMatrix, PHASE_ML_FEATURE_DIM } from '../../shared/engine/phase-ml-features'
 import { decodeMonotonicPhases, decodeMultiSwingWindows } from '../../shared/engine/phase-viterbi'
@@ -80,6 +80,7 @@ async function getPhaseSession(): Promise<{ ort: OrtModule; session: OrtSession 
 export async function detectEightPhasesWithML(
   fineSamples: PoseSample[],
   handednessHint?: Handedness,
+  aspectRatio = 1,
 ): Promise<PhaseDetectionOutput | null> {
   if (fineSamples.length < 8) return null
 
@@ -92,7 +93,7 @@ export async function detectEightPhasesWithML(
       const outputName = session.outputNames[0] || 'logits'
 
       const runForSide = async (side: Handedness) => {
-        const features = extractPhaseFeatureMatrix(fineSamples, side)
+        const features = extractPhaseFeatureMatrix(fineSamples, side, aspectRatio)
         const inputTensor = new ort.Tensor('float32', features, [1, T, PHASE_ML_FEATURE_DIM])
         const results = await session.run({ [inputName]: inputTensor })
         const outputTensor = results[outputName]
@@ -109,23 +110,35 @@ export async function detectEightPhasesWithML(
         const rightConf = rightRun.decoded.avgConfidence
         const leftConf = leftRun.decoded.avgConfidence
 
-        // Check geometric cue from the higher-confidence candidate to break close ties
-        const bestCandidate = leftConf > rightConf ? leftRun : rightRun
-        const p1Sample = fineSamples[bestCandidate.decoded.indices[0]!]!
-        const p4Sample = fineSamples[bestCandidate.decoded.indices[3]!]!
-        const p8Sample = fineSamples[bestCandidate.decoded.indices[7]!]!
-        const view = detectCameraView(p1Sample).view
-        const geo = detectHandednessFromPhases(p1Sample, p4Sample, p8Sample, view)
+        // Check geometric cue from both candidates, preferring the profile-hint run first
+        const primaryRun = handednessHint === 'left' ? leftRun : rightRun
+        const p1Sample = fineSamples[primaryRun.decoded.indices[0]!]!
+        const p4Sample = fineSamples[primaryRun.decoded.indices[3]!]!
+        const p8Sample = fineSamples[primaryRun.decoded.indices[7]!]!
+        const view = detectCameraView(p1Sample, aspectRatio).view
+        let geo = detectHandednessFromPhases(p1Sample, p4Sample, p8Sample, view)
+        if (!geo) {
+          const altRun = primaryRun === rightRun ? leftRun : rightRun
+          const altP1 = fineSamples[altRun.decoded.indices[0]!]!
+          const altP4 = fineSamples[altRun.decoded.indices[3]!]!
+          const altP8 = fineSamples[altRun.decoded.indices[7]!]!
+          geo = detectHandednessFromPhases(altP1, altP4, altP8, detectCameraView(altP1, aspectRatio).view)
+        }
 
-        // Left wins if ONNX confidence is clearly higher (+0.03) OR slightly higher and geometry agrees
-        const leftClearlyBetter = leftConf > rightConf + 0.03
-        const leftTieWithGeo = leftConf > rightConf - 0.02 && geo?.handedness === 'left'
-        chosen = leftClearlyBetter || leftTieWithGeo ? leftRun : rightRun
+        const resolvedSide = resolveHandednessCandidate({
+          rightConf,
+          leftConf,
+          geo,
+          handednessHint,
+        })
+        chosen = resolvedSide === 'left' ? leftRun : rightRun
 
         console.info('[SwingKami Fine ML] handedness auto-detect:', {
           rightConf,
           leftConf,
-          geo: geo?.handedness ?? null,
+          geo: geo ? `${geo.handedness}(${geo.confidence})` : null,
+          hint: handednessHint ?? 'right',
+          aspectRatio: Number(aspectRatio.toFixed(3)),
           chosen: chosen.side,
         })
       } else if (leftRun && !rightRun) {
@@ -178,7 +191,7 @@ export async function detectEightPhasesWithML(
     fallbackPhases.p1_address,
     fallbackPhases.p4_top,
     fallbackPhases.p8_finish,
-    detectCameraView(fallbackPhases.p1_address).view,
+    detectCameraView(fallbackPhases.p1_address, aspectRatio).view,
   )
 
   return {
@@ -195,6 +208,7 @@ export async function detectEightPhasesWithML(
  */
 export async function detectSwingWindowsWithML(
   coarseSamples: PoseSample[],
+  aspectRatio = 1,
 ): Promise<SwingWindowDetectionOutput> {
   if (coarseSamples.length >= 8) {
     const loaded = await getPhaseSession()
@@ -207,7 +221,7 @@ export async function detectSwingWindowsWithML(
         const timestampsMs = coarseSamples.map((s) => s.timestampMs)
 
         const runCoarse = async (side: Handedness) => {
-          const features = extractPhaseFeatureMatrix(coarseSamples, side)
+          const features = extractPhaseFeatureMatrix(coarseSamples, side, aspectRatio)
           const inputTensor = new ort.Tensor('float32', features, [1, T, PHASE_ML_FEATURE_DIM])
           const results = await session.run({ [inputName]: inputTensor })
           const outputTensor = results[outputName]

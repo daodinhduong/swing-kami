@@ -222,7 +222,9 @@ export function usePosePipeline() {
         if (i % 3 === 0) await yieldToUi()
       }
 
-      const coarseResult = await detectSwingWindowsWithML(samples)
+      const coarseAspect =
+        video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : 1
+      const coarseResult = await detectSwingWindowsWithML(samples, coarseAspect)
       console.info(
         `[SwingKami Coarse] duration=${durationSec.toFixed(2)}s samples=${samples.length} source=${coarseResult.source} windows=${coarseResult.windows.length}`,
         coarseResult.windows.map((w) => ({
@@ -374,7 +376,13 @@ export function usePosePipeline() {
         fineSamples.sort((a, b) => a.timestampMs - b.timestampMs)
       }
 
-      const mlResult = await detectEightPhasesWithML(fineSamples, params.profile.handedness)
+      const videoAspectRatio =
+        video.videoWidth > 0 && video.videoHeight > 0 ? video.videoWidth / video.videoHeight : 1
+      const mlResult = await detectEightPhasesWithML(
+        fineSamples,
+        params.profile.handedness,
+        videoAspectRatio,
+      )
       let phaseSource: 'ml_onnx' | 'rule_kinematic' = 'rule_kinematic'
       let phaseConfidence: number | undefined
       let resolvedHandedness: Handedness = params.profile.handedness
@@ -417,7 +425,7 @@ export function usePosePipeline() {
 
       const resolvedView: CameraView =
         params.cameraViewMode === 'auto'
-          ? detectCameraView(phases.p1_address).view
+          ? detectCameraView(phases.p1_address, videoAspectRatio).view
           : params.cameraViewMode
 
       const resolvedContext: SwingContext = {
@@ -436,8 +444,15 @@ export function usePosePipeline() {
         postFinishSamples,
         resolvedView,
         fineSamples,
+        videoAspectRatio,
       )
-      const proSimilarity = evaluateProSimilarity(frames, resolvedHandedness, resolvedView)
+      const proSimilarity = evaluateProSimilarity(
+        frames,
+        resolvedHandedness,
+        resolvedView,
+        undefined,
+        videoAspectRatio,
+      )
       const scoring = evaluateSwingScore(metrics, params.profile, resolvedContext, proSimilarity)
 
       // Save to PostgreSQL + MinIO/R2 + generate Gemini bilingual VI/JA advice
@@ -450,6 +465,7 @@ export function usePosePipeline() {
           clubType: resolvedContext.clubType,
           cameraView: resolvedContext.cameraView,
           handedness: resolvedHandedness,
+          videoAspectRatio: Number(videoAspectRatio.toFixed(4)),
           goalOrIssue: resolvedContext.goalOrIssue ?? null,
           metrics,
           frames,

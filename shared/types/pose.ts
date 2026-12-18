@@ -74,6 +74,7 @@ export interface ExtractedSwingMetrics {
   neckTurnRelativeDeg: number | null
   headLateralSwayPct: number | null
   headVerticalBobPct: number | null
+  headSwayPhase?: SwingPhase | null
   headPitchDeltaImpactDeg: number | null
 
   // Group 3: Shoulder-Hip Rotation & Spine Axis (Phase 1 -> 4)

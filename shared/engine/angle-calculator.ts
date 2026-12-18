@@ -21,9 +21,9 @@ const RIGHT_ANKLE = 28
 /** Minimum MediaPipe landmark visibility required to trust a joint measurement. */
 export const MIN_LANDMARK_VISIBILITY = 0.5
 
-function isVisible(pt: { visibility?: number } | undefined | null): boolean {
+function isVisible(pt: { visibility?: number } | undefined | null, minVis = MIN_LANDMARK_VISIBILITY): boolean {
   if (!pt) return false
-  return (pt.visibility ?? 1) >= MIN_LANDMARK_VISIBILITY
+  return (pt.visibility ?? 1) >= minVis
 }
 
 function midpoint(a: Landmark2D, b: Landmark2D): Landmark2D {
@@ -94,10 +94,10 @@ function getNeighborhoodSamples(
 /**
  * Angle at vertex B formed by 2D points A - B - C (degrees, 0..180)
  */
-export function angleBetweenPoints(a: Landmark2D, b: Landmark2D, c: Landmark2D): number {
-  const bax = a.x - b.x
+export function angleBetweenPoints(a: Landmark2D, b: Landmark2D, c: Landmark2D, aspectRatio = 1): number {
+  const bax = (a.x - b.x) * aspectRatio
   const bay = a.y - b.y
-  const bcx = c.x - b.x
+  const bcx = (c.x - b.x) * aspectRatio
   const bcy = c.y - b.y
   const magA = Math.hypot(bax, bay)
   const magC = Math.hypot(bcx, bcy)
@@ -133,15 +133,17 @@ function computeJointAngle(
   aIdx: number,
   bIdx: number,
   cIdx: number,
+  aspectRatio = 1,
+  minVis = MIN_LANDMARK_VISIBILITY,
 ): number | null {
   const w = sample.worldLandmarks3d
-  if (w && isVisible(w[aIdx]) && isVisible(w[bIdx]) && isVisible(w[cIdx])) {
+  if (w && isVisible(w[aIdx], minVis) && isVisible(w[bIdx], minVis) && isVisible(w[cIdx], minVis)) {
     return angleBetweenPoints3D(w[aIdx]!, w[bIdx]!, w[cIdx]!)
   }
 
   const lm = sample.landmarks2d
-  if (isVisible(lm[aIdx]) && isVisible(lm[bIdx]) && isVisible(lm[cIdx])) {
-    return angleBetweenPoints(lm[aIdx]!, lm[bIdx]!, lm[cIdx]!)
+  if (isVisible(lm[aIdx], minVis) && isVisible(lm[bIdx], minVis) && isVisible(lm[cIdx], minVis)) {
+    return angleBetweenPoints(lm[aIdx]!, lm[bIdx]!, lm[cIdx]!, aspectRatio)
   }
 
   return null
@@ -149,9 +151,9 @@ function computeJointAngle(
 
 /**
  * Computes spine tilt angle from vertical (degrees), preferring 3D world landmarks
- * (invariant to oblique camera angles) and falling back to 2D projection.
+ * (invariant to oblique camera angles) and falling back to aspect-corrected 2D projection.
  */
-function computeSpineTilt(sample: PoseSample): number | null {
+function computeSpineTilt(sample: PoseSample, aspectRatio = 1): number | null {
   const w = sample.worldLandmarks3d
   if (
     w &&
@@ -181,7 +183,7 @@ function computeSpineTilt(sample: PoseSample): number | null {
   }
   const midShoulder = midpoint(lm[LEFT_SHOULDER]!, lm[RIGHT_SHOULDER]!)
   const midHip = midpoint(lm[LEFT_HIP]!, lm[RIGHT_HIP]!)
-  const dx = Math.abs(midShoulder.x - midHip.x)
+  const dx = Math.abs(midShoulder.x - midHip.x) * aspectRatio
   const dy = Math.abs(midHip.y - midShoulder.y)
   if (dy === 0) return null
   return (Math.atan2(dx, dy) * 180) / Math.PI
@@ -189,18 +191,26 @@ function computeSpineTilt(sample: PoseSample): number | null {
 
 /**
  * Computes relative axial yaw rotation (degrees, 0..180) between Address (P1)
- * and a target phase using 3D world landmarks when available and visible, falling back to
- * 2D width foreshortening when 3D landmarks are absent.
+ * and a target phase using 3D world landmarks and 2D width foreshortening.
+ * On Face-On views, MediaPipe's monocular 3D Z-depth frequently underestimates
+ * torso rotation when the golfer keeps their back turned cleanly to camera, so
+ * combining with calibrated 2D foreshortening prevents false 0-score rotation penalties.
  */
 function computeRelativeYawDeg(
   addressSample: PoseSample,
   targetSample: PoseSample,
   leftIdx: number,
   rightIdx: number,
+  options?: {
+    cameraView?: CameraView
+    preferMaxWith2D?: boolean
+    faceOnScaleFactor?: number
+  },
 ): number | null {
   const addrW = addressSample.worldLandmarks3d
   const targW = targetSample.worldLandmarks3d
 
+  let yaw3D: number | null = null
   if (
     addrW &&
     targW &&
@@ -213,20 +223,30 @@ function computeRelativeYawDeg(
     const yawTarg = Math.atan2(targW[rightIdx]!.z - targW[leftIdx]!.z, targW[rightIdx]!.x - targW[leftIdx]!.x)
     let diffDeg = Math.abs(((yawTarg - yawAddr) * 180) / Math.PI)
     if (diffDeg > 180) diffDeg = 360 - diffDeg
-    return diffDeg
+    yaw3D = diffDeg
   }
 
   const addrL = addressSample.landmarks2d[leftIdx]
   const addrR = addressSample.landmarks2d[rightIdx]
   const targL = targetSample.landmarks2d[leftIdx]
   const targR = targetSample.landmarks2d[rightIdx]
-  if (!isVisible(addrL) || !isVisible(addrR) || !isVisible(targL) || !isVisible(targR)) return null
+  let yaw2D: number | null = null
+  if (isVisible(addrL) && isVisible(addrR) && isVisible(targL) && isVisible(targR)) {
+    const addrWidth = Math.abs(addrR!.x - addrL!.x)
+    if (addrWidth > 0.005) {
+      const targWidth = Math.abs(targR!.x - targL!.x)
+      const ratio = Math.max(-1, Math.min(1, targWidth / addrWidth))
+      yaw2D = (Math.acos(ratio) * 180) / Math.PI
+    }
+  }
 
-  const addrWidth = Math.abs(addrR!.x - addrL!.x)
-  if (addrWidth <= 0.005) return null
-  const targWidth = Math.abs(targR!.x - targL!.x)
-  const ratio = Math.max(-1, Math.min(1, targWidth / addrWidth))
-  return (Math.acos(ratio) * 180) / Math.PI
+  if (options?.cameraView === 'face_on' && options.preferMaxWith2D && yaw2D !== null) {
+    const scale = options.faceOnScaleFactor ?? 1
+    const calibrated2D = scale > 1 ? Math.min(108, yaw2D * scale) : yaw2D
+    return yaw3D !== null ? Math.max(yaw3D, calibrated2D) : calibrated2D
+  }
+
+  return yaw3D ?? yaw2D
 }
 
 /**
@@ -254,7 +274,9 @@ export function extractMetricsFromPhases(
   postFinishSamples: PoseSample[] = [],
   cameraView: CameraView = 'dtl',
   fineSamples: PoseSample[] = [],
+  aspectRatio = 1,
 ): ExtractedSwingMetrics {
+  const safeAspect = Number.isFinite(aspectRatio) && aspectRatio > 0.1 && aspectRatio < 5 ? aspectRatio : 1
   const isRightHanded = handedness === 'right'
   const leadShoulderIdx = isRightHanded ? LEFT_SHOULDER : RIGHT_SHOULDER
   const trailShoulderIdx = isRightHanded ? RIGHT_SHOULDER : LEFT_SHOULDER
@@ -277,8 +299,8 @@ export function extractMetricsFromPhases(
   const topWindow = getNeighborhoodSamples(phases.p4_top, fineSamples)
   const finishWindow = getNeighborhoodSamples(phases.p8_finish, fineSamples)
 
-  const spineTiltAddressDeg = medianOf(addrWindow.map((s) => computeSpineTilt(s)))
-  const spineTiltImpactDeg = computeSpineTilt(phases.p6_impact)
+  const spineTiltAddressDeg = medianOf(addrWindow.map((s) => computeSpineTilt(s, safeAspect)))
+  const spineTiltImpactDeg = computeSpineTilt(phases.p6_impact, safeAspect)
   const spineTiltDeltaImpactDeg =
     spineTiltAddressDeg !== null && spineTiltImpactDeg !== null
       ? Math.abs(spineTiltImpactDeg - spineTiltAddressDeg)
@@ -288,16 +310,16 @@ export function extractMetricsFromPhases(
   // the trail leg, so fall back to the camera-facing trail leg when the lead leg is obscured.
   const kneeFlexAddressDeg = medianOf(
     addrWindow.map((s) => {
-      const leadAngle = computeJointAngle(s, leadHipIdx, leadKneeIdx, leadAnkleIdx)
+      const leadAngle = computeJointAngle(s, leadHipIdx, leadKneeIdx, leadAnkleIdx, safeAspect)
       if (leadAngle !== null) return leadAngle
       if (cameraView === 'dtl') {
-        return computeJointAngle(s, trailHipIdx, trailKneeIdx, trailAnkleIdx)
+        return computeJointAngle(s, trailHipIdx, trailKneeIdx, trailAnkleIdx, safeAspect)
       }
       return null
     }),
   )
 
-  // Torso height reference for normalization & pitch stability
+  // Aspect-corrected torso height reference for normalization & pitch stability
   const midShoulderAddr =
     isVisible(addr[LEFT_SHOULDER]) && isVisible(addr[RIGHT_SHOULDER])
       ? midpoint(addr[LEFT_SHOULDER]!, addr[RIGHT_SHOULDER]!)
@@ -308,7 +330,7 @@ export function extractMetricsFromPhases(
       : null
   const torsoLen =
     midShoulderAddr && midHipAddr
-      ? Math.hypot(midShoulderAddr.x - midHipAddr.x, midShoulderAddr.y - midHipAddr.y)
+      ? Math.hypot((midShoulderAddr.x - midHipAddr.x) * safeAspect, midShoulderAddr.y - midHipAddr.y)
       : 0.25
 
   // Stable Head Pitch (no division-by-zero blowup when head rotates horizontally)
@@ -326,40 +348,82 @@ export function extractMetricsFromPhases(
       ? Math.abs(headPitchImpactDeg - headPitchAddressDeg)
       : null
 
-  // Camera-shake-compensated head stability across P3 (Backswing), P4 (Top), and P6 (Impact)
-  // Taking the worst displacement across P3/P4/P6 catches backswing bobbing (L-P3-02) as well as impact sway.
+  // Camera-shake-compensated head center (midEar, falling back to nose) stability across P3, P4, P6,
+  // normalized by standing body height (midAnkle -> head center) in isotropic 1:1 coordinates.
+  const getHeadCenter = (lm: Landmark2D[]): Landmark2D | null => {
+    if (isVisible(lm[LEFT_EAR]) && isVisible(lm[RIGHT_EAR])) {
+      return midpoint(lm[LEFT_EAR]!, lm[RIGHT_EAR]!)
+    }
+    if (isVisible(lm[NOSE])) return lm[NOSE]!
+    return null
+  }
+
   const anchorAddr = getGroundAnchor(addr)
+  const headAddr = getHeadCenter(addr)
+  const bodyHeight =
+    anchorAddr && headAddr && Math.abs(anchorAddr.y - headAddr.y) >= 0.15
+      ? Math.abs(anchorAddr.y - headAddr.y)
+      : torsoLen * 3.0
 
   let headLateralSwayPct: number | null = null
   let headVerticalBobPct: number | null = null
+  let headSwayPhase: SwingPhase | null = null
+  let worstHeadMove = -1
 
-  if (torsoLen > 0 && isVisible(addr[NOSE]) && anchorAddr) {
-    const relAddrX = addr[NOSE]!.x - anchorAddr.x
-    const relAddrY = addr[NOSE]!.y - anchorAddr.y
+  if (bodyHeight > 0 && headAddr && anchorAddr) {
+    const relAddrX = headAddr.x - anchorAddr.x
+    const relAddrY = headAddr.y - anchorAddr.y
 
-    for (const checkSample of [phases.p3_backswing, phases.p4_top, phases.p6_impact]) {
+    const checkEntries: Array<{ phase: SwingPhase; sample: PoseSample }> = [
+      { phase: 'p3_backswing', sample: phases.p3_backswing },
+      { phase: 'p4_top', sample: phases.p4_top },
+      { phase: 'p6_impact', sample: phases.p6_impact },
+    ]
+
+    for (const { phase: pKey, sample: checkSample } of checkEntries) {
       const lmCheck = checkSample.landmarks2d
+      const headCheck = getHeadCenter(lmCheck)
       const anchorCheck = getGroundAnchor(lmCheck)
-      if (!isVisible(lmCheck[NOSE]) || !anchorCheck) continue
+      if (!headCheck || !anchorCheck) continue
 
-      const relX = lmCheck[NOSE]!.x - anchorCheck.x
-      const relY = lmCheck[NOSE]!.y - anchorCheck.y
-      const bob = (Math.abs(relY - relAddrY) / torsoLen) * 100
+      const relX = headCheck.x - anchorCheck.x
+      const relY = headCheck.y - anchorCheck.y
+      const bob = (Math.abs(relY - relAddrY) / bodyHeight) * 100
       headVerticalBobPct = headVerticalBobPct === null ? bob : Math.max(headVerticalBobPct, bob)
 
+      let phaseMove = bob
       if (cameraView === 'face_on') {
-        const sway = (Math.abs(relX - relAddrX) / torsoLen) * 100
+        const sway = ((Math.abs(relX - relAddrX) * safeAspect) / bodyHeight) * 100
         headLateralSwayPct = headLateralSwayPct === null ? sway : Math.max(headLateralSwayPct, sway)
+        phaseMove = Math.max(phaseMove, sway)
+      }
+
+      if (phaseMove > worstHeadMove) {
+        worstHeadMove = phaseMove
+        headSwayPhase = pKey
       }
     }
   }
 
   // Relative yaw rotation (P1 Address -> P4 Top, median over 3-frame Top neighborhood)
+  // On Face-On, calibrate 2D shoulder foreshortening against GolfDB 566-pro median (60.2° * 1.45 ≈ 87.3°)
   const shoulderTurnTopDeg = medianOf(
-    topWindow.map((s) => computeRelativeYawDeg(phases.p1_address, s, LEFT_SHOULDER, RIGHT_SHOULDER)),
+    topWindow.map((s) =>
+      computeRelativeYawDeg(phases.p1_address, s, LEFT_SHOULDER, RIGHT_SHOULDER, {
+        cameraView,
+        preferMaxWith2D: true,
+        faceOnScaleFactor: 1.45,
+      }),
+    ),
   )
   const hipRotationTopDeg = medianOf(
-    topWindow.map((s) => computeRelativeYawDeg(phases.p1_address, s, LEFT_HIP, RIGHT_HIP)),
+    topWindow.map((s) =>
+      computeRelativeYawDeg(phases.p1_address, s, LEFT_HIP, RIGHT_HIP, {
+        cameraView,
+        preferMaxWith2D: true,
+        faceOnScaleFactor: 1,
+      }),
+    ),
   )
   const headTurnTopDeg = medianOf(
     topWindow.map((s) => computeRelativeYawDeg(phases.p1_address, s, LEFT_EAR, RIGHT_EAR)),
@@ -376,30 +440,29 @@ export function extractMetricsFromPhases(
       : null
 
   // Lead arm extension across P2 (Takeaway), P3 (Backswing), and P4 (Top):
-  // take the minimum (most bent) angle so early elbow collapse at P2/P3 (L-P2-01, L-P3-01) is caught too.
+  // require stricter visibility (>= 0.70) at P4 Top where the lead wrist is often occluded behind the head,
+  // and take the median across P2/P3/P4 so a single foreshortened frame cannot zero out a straight lead arm.
   const leadArmTopDeg = medianOf(
-    topWindow.map((s) => computeJointAngle(s, leadShoulderIdx, leadElbowIdx, leadWristIdx)),
+    topWindow.map((s) => computeJointAngle(s, leadShoulderIdx, leadElbowIdx, leadWristIdx, safeAspect, 0.7)),
   )
-  const leadArmP2Deg = computeJointAngle(phases.p2_takeaway, leadShoulderIdx, leadElbowIdx, leadWristIdx)
-  const leadArmP3Deg = computeJointAngle(phases.p3_backswing, leadShoulderIdx, leadElbowIdx, leadWristIdx)
-  const leadArmCandidates = [leadArmP2Deg, leadArmP3Deg, leadArmTopDeg].filter(
-    (v): v is number => v !== null && Number.isFinite(v),
-  )
-  const leadArmElbowDeg = leadArmCandidates.length > 0 ? Math.min(...leadArmCandidates) : null
+  const leadArmP2Deg = computeJointAngle(phases.p2_takeaway, leadShoulderIdx, leadElbowIdx, leadWristIdx, safeAspect)
+  const leadArmP3Deg = computeJointAngle(phases.p3_backswing, leadShoulderIdx, leadElbowIdx, leadWristIdx, safeAspect)
+  const leadArmElbowDeg = medianOf([leadArmP2Deg, leadArmP3Deg, leadArmTopDeg])
 
   const leadArmStraightImpactDeg = computeJointAngle(
     phases.p6_impact,
     leadShoulderIdx,
     leadElbowIdx,
     leadWristIdx,
+    safeAspect,
   )
 
-  // Relative yaw separation at Impact (P1 -> P6)
+  // Signed relative yaw separation at Impact (P1 -> P6): positive = hips leading shoulders
   const shoulderImpactDeg = computeRelativeYawDeg(phases.p1_address, phases.p6_impact, LEFT_SHOULDER, RIGHT_SHOULDER)
   const hipImpactDeg = computeRelativeYawDeg(phases.p1_address, phases.p6_impact, LEFT_HIP, RIGHT_HIP)
   const hipLeadOverShoulderImpactDeg =
     hipImpactDeg !== null && shoulderImpactDeg !== null
-      ? Math.abs(hipImpactDeg - shoulderImpactDeg)
+      ? Number((hipImpactDeg - shoulderImpactDeg).toFixed(2))
       : null
 
   // Accurate Tempo: measure from actual takeaway motion start (excluding idle standing before swing)
@@ -510,7 +573,7 @@ export function extractMetricsFromPhases(
     if (wAddr && wP3 && wP5) {
       const ballDir = Math.sign(wAddr.x - midHipAddr.x)
       if (ballDir !== 0) {
-        const shift = ((wP5.x - wP3.x) * ballDir) / torsoLen
+        const shift = ((wP5.x - wP3.x) * ballDir * safeAspect) / torsoLen
         overTheTopShiftPct = Number((shift * 100).toFixed(1))
       }
     }
@@ -542,7 +605,7 @@ export function extractMetricsFromPhases(
       const ballDir = Math.sign(wAddr.x - midHipAddr.x)
       const dy = wAddr.y - midShoulderAddr.y
       if (ballDir !== 0 && dy > 0.02) {
-        const dxTowardBall = (wAddr.x - midShoulderAddr.x) * ballDir
+        const dxTowardBall = (wAddr.x - midShoulderAddr.x) * ballDir * safeAspect
         addressArmReachDeg = Number(((Math.atan2(dxTowardBall, dy) * 180) / Math.PI).toFixed(1))
       }
     }
@@ -573,8 +636,8 @@ export function extractMetricsFromPhases(
       const anc = getGroundAnchor(s.landmarks2d)
       if (!mh || !anc) continue
       const relX = mh.x - anc.x
-      // Shift away from target (-targetDir)
-      const sway = (((relX - relHipAddrX) * -targetDir) / torsoLen) * 100
+      // Shift away from target (-targetDir) in aspect-corrected coordinates
+      const sway = (((relX - relHipAddrX) * -targetDir * safeAspect) / torsoLen) * 100
       backswingHipSwayPct =
         backswingHipSwayPct === null ? sway : Math.max(backswingHipSwayPct, sway)
     }
@@ -586,9 +649,9 @@ export function extractMetricsFromPhases(
   // 4. L-P3-05 (DTL): Trail knee straightening/locking during backswing (P3/P4)
   let trailKneeTopDeg: number | null = null
   if (cameraView === 'dtl') {
-    const kP3 = computeJointAngle(phases.p3_backswing, trailHipIdx, trailKneeIdx, trailAnkleIdx)
+    const kP3 = computeJointAngle(phases.p3_backswing, trailHipIdx, trailKneeIdx, trailAnkleIdx, safeAspect)
     const kP4 = medianOf(
-      topWindow.map((s) => computeJointAngle(s, trailHipIdx, trailKneeIdx, trailAnkleIdx)),
+      topWindow.map((s) => computeJointAngle(s, trailHipIdx, trailKneeIdx, trailAnkleIdx, safeAspect)),
     )
     const vals = [kP3, kP4].filter((v): v is number => v !== null && Number.isFinite(v))
     if (vals.length > 0) {
@@ -602,8 +665,8 @@ export function extractMetricsFromPhases(
     const msTop = midShoulderOf(phases.p4_top.landmarks2d)
     const mhTop = midHipOf(phases.p4_top.landmarks2d)
     if (msTop && mhTop) {
-      const addrLean = (midShoulderAddr.x - midHipAddr.x) * targetDir
-      const topLean = (msTop.x - mhTop.x) * targetDir
+      const addrLean = (midShoulderAddr.x - midHipAddr.x) * targetDir * safeAspect
+      const topLean = (msTop.x - mhTop.x) * targetDir * safeAspect
       reversePivotPct = Number((((topLean - addrLean) / torsoLen) * 100).toFixed(1))
     }
   }
@@ -626,7 +689,7 @@ export function extractMetricsFromPhases(
       const mh = midHipOf(s.landmarks2d)
       const leadAnk = s.landmarks2d[leadAnkleIdx]
       if (!mh || !isVisible(leadAnk)) continue
-      const slide = (((mh.x - leadAnk!.x) * targetDir) / torsoLen) * 100
+      const slide = (((mh.x - leadAnk!.x) * targetDir * safeAspect) / torsoLen) * 100
       downswingHipSlidePct =
         downswingHipSlidePct === null ? slide : Math.max(downswingHipSlidePct, slide)
     }
@@ -657,7 +720,7 @@ export function extractMetricsFromPhases(
   // 9. L-P7-01 (Face-On): Lead arm extension at Follow-Through (Chicken Wing when < 148°)
   const followThroughLeadElbowDeg =
     cameraView === 'face_on'
-      ? computeJointAngle(phases.p7_follow_through, leadShoulderIdx, leadElbowIdx, leadWristIdx)
+      ? computeJointAngle(phases.p7_follow_through, leadShoulderIdx, leadElbowIdx, leadWristIdx, safeAspect)
       : null
 
   // 10. L-P8-04 (Face-On): Incomplete body turn at Finish (P1 -> P8 shoulder yaw)
@@ -665,7 +728,11 @@ export function extractMetricsFromPhases(
     cameraView === 'face_on'
       ? medianOf(
           finishWindow.map((s) =>
-            computeRelativeYawDeg(phases.p1_address, s, LEFT_SHOULDER, RIGHT_SHOULDER),
+            computeRelativeYawDeg(phases.p1_address, s, LEFT_SHOULDER, RIGHT_SHOULDER, {
+              cameraView,
+              preferMaxWith2D: true,
+              faceOnScaleFactor: 1.45,
+            }),
           ),
         )
       : null
@@ -676,18 +743,26 @@ export function extractMetricsFromPhases(
     const msFin = midShoulderOf(fin)
     const mhFin = midHipOf(fin)
     if (msFin && mhFin) {
-      const backLean = (((msFin.x - mhFin.x) * -targetDir) / torsoLen) * 100
+      const backLean = (((msFin.x - mhFin.x) * -targetDir * safeAspect) / torsoLen) * 100
       finishReverseCPct = Number(backLean.toFixed(1))
     }
   }
 
-  // Finish balance stability (0.3-0.5s window after Finish, or trailing 400ms up to Finish)
+  // Finish balance stability: use postFinishSamples if it spans >= 500ms, otherwise expand
+  // backward up to 600ms before P8 Finish so clips ending right after Finish aren't artificially capped at 0.4s
   let finishBalanceStableSec: number | null = null
-  const balanceSamples =
+  const postFinishSpanMs =
     postFinishSamples.length >= 2
+      ? postFinishSamples[postFinishSamples.length - 1]!.timestampMs - postFinishSamples[0]!.timestampMs
+      : 0
+
+  const balanceSamples =
+    postFinishSpanMs >= 500
       ? postFinishSamples
       : fineSamples.filter(
-          (s) => s.timestampMs >= phases.p8_finish.timestampMs - 400 && s.timestampMs <= phases.p8_finish.timestampMs,
+          (s) =>
+            s.timestampMs >= phases.p8_finish.timestampMs - 600 &&
+            s.timestampMs <= phases.p8_finish.timestampMs + 600,
         )
 
   if (balanceSamples.length >= 2 && isVisible(fin[leadAnkleIdx])) {
@@ -696,7 +771,7 @@ export function extractMetricsFromPhases(
     for (let i = 1; i < balanceSamples.length; i++) {
       const currAnkle = balanceSamples[i]!.landmarks2d[leadAnkleIdx]
       if (!isVisible(currAnkle)) break
-      const drift = Math.hypot(currAnkle!.x - refAnkle.x, currAnkle!.y - refAnkle.y)
+      const drift = Math.hypot((currAnkle!.x - refAnkle.x) * safeAspect, currAnkle!.y - refAnkle.y)
       if (drift > 0.05) break
       stableMs = balanceSamples[i]!.timestampMs - balanceSamples[0]!.timestampMs
     }
@@ -710,6 +785,7 @@ export function extractMetricsFromPhases(
     neckTurnRelativeDeg,
     headLateralSwayPct,
     headVerticalBobPct,
+    headSwayPhase,
     headPitchDeltaImpactDeg,
     shoulderTurnTopDeg,
     hipRotationTopDeg,
