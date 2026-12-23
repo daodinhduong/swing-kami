@@ -706,7 +706,7 @@ onBeforeUnmount(() => {
     </header>
 
     <!-- Satellite Map + Floating High-Contrast Distance HUD -->
-    <div class="relative flex-1 min-h-0">
+    <div class="relative flex-1 min-h-0 isolate">
       <div ref="mapContainer" class="w-full h-full" />
 
       <!-- Floating Left HUD (Front / Center / Back + Caddie) -->

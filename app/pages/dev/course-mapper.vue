@@ -36,7 +36,7 @@ const markVerified = ref(true)
 const saving = ref(false)
 const saveMsg = ref<string | null>(null)
 const errorMsg = ref<string | null>(null)
-const mobileDrawerOpen = ref(false)
+const mobileDrawerOpen = ref(!route.query.courseId)
 
 const mapContainer = ref<HTMLDivElement | null>(null)
 let L: typeof import('leaflet') | null = null
@@ -200,10 +200,13 @@ function renderMapOverlays() {
   }
 }
 
-async function selectCourse(course: CourseItem) {
+async function selectCourse(course: CourseItem, closeMobileDrawer = false) {
   selectedCourseId.value = course.id
   saveMsg.value = null
   errorMsg.value = null
+  if (closeMobileDrawer) {
+    mobileDrawerOpen.value = false
+  }
 
   try {
     const res = await fetch(`/api/golf/courses/${course.id}`)
@@ -236,6 +239,7 @@ async function selectCourse(course: CourseItem) {
 
     if (map) {
       map.setView([course.centerLat, course.centerLng], 16)
+      requestAnimationFrame(() => map?.invalidateSize())
     }
     renderMapOverlays()
   } catch (err) {
@@ -368,7 +372,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="fixed inset-0 h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden">
     <!-- Compact Responsive Header -->
-    <header class="border-b border-slate-800 bg-slate-900 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-2 shrink-0 z-30">
+    <header class="border-b border-slate-800 bg-slate-900 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-2 shrink-0 z-[1200]">
       <div class="flex items-center gap-2 min-w-0">
         <NuxtLink
           to="/play"
@@ -411,7 +415,7 @@ onBeforeUnmount(() => {
     <div class="relative flex-1 flex min-h-0">
       <!-- Sidebar (Desktop static, Mobile overlay drawer) -->
       <aside
-        class="border-r border-slate-800 bg-slate-900/95 backdrop-blur-md p-3 flex flex-col gap-3 overflow-y-auto z-20 transition-transform duration-200 w-full max-w-sm lg:w-[360px] lg:static lg:translate-x-0 shrink-0"
+        class="border-r border-slate-800 bg-slate-900/95 backdrop-blur-md p-3 flex flex-col gap-3 overflow-y-auto z-[1100] transition-transform duration-200 w-full max-w-sm lg:w-[360px] lg:static lg:translate-x-0 shrink-0"
         :class="
           mobileDrawerOpen
             ? 'absolute inset-y-0 left-0 translate-x-0 shadow-2xl'
@@ -448,21 +452,36 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <select
-            :value="selectedCourseId"
-            class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
-            @change="
-              (e) => {
-                const c = courses.find((x) => x.id === (e.target as HTMLSelectElement).value)
-                if (c) selectCourse(c)
-              }
-            "
-          >
-            <option v-if="filteredCourses.length === 0" value="">Không có sân nào</option>
-            <option v-for="c in filteredCourses" :key="c.id" :value="c.id">
-              [{{ c.status }}] {{ c.name }} ({{ c.holesCount }}h)
-            </option>
-          </select>
+          <div class="max-h-44 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60 divide-y divide-slate-800/80">
+            <div v-if="filteredCourses.length === 0" class="p-3 text-center text-xs text-slate-500">
+              Không có sân nào khớp bộ lọc
+            </div>
+            <button
+              v-for="c in filteredCourses"
+              :key="c.id"
+              class="w-full text-left px-3 py-2 flex items-center justify-between gap-2 text-xs transition"
+              :class="
+                c.id === selectedCourseId
+                  ? 'bg-emerald-500/20 text-emerald-200 font-bold'
+                  : 'text-slate-200 hover:bg-slate-800/80'
+              "
+              @click="selectCourse(c, true)"
+            >
+              <span class="truncate">{{ c.name }}</span>
+              <span
+                class="text-[10px] px-1.5 py-0.5 rounded shrink-0 font-semibold"
+                :class="
+                  c.status === 'verified' || c.status === 'complete'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : c.status === 'partial'
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-slate-800 text-slate-400'
+                "
+              >
+                {{ c.holesCount }}h
+              </span>
+            </button>
+          </div>
         </div>
 
         <div v-if="saveMsg" class="p-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-300">
@@ -622,7 +641,7 @@ onBeforeUnmount(() => {
       </aside>
 
       <!-- Full-height Map -->
-      <main class="relative flex-1 min-h-0">
+      <main class="relative flex-1 min-h-0 isolate">
         <div ref="mapContainer" class="w-full h-full" />
 
         <!-- Mobile floating quick draw bar at bottom of map -->
