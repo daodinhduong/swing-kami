@@ -41,6 +41,14 @@ async function handleLogout() {
 
       <!-- Desktop Navigation (>= 640px) -->
       <div class="hidden sm:flex items-center gap-2 shrink-0">
+        <NuxtLink
+          to="/play"
+          active-class="bg-emerald-600/20 border-emerald-500/40 text-emerald-300"
+          class="px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 transition"
+        >
+          📍 GPS Sân
+        </NuxtLink>
+
         <button
           type="button"
           class="px-2.5 py-1 rounded-md text-xs font-semibold border border-slate-700 hover:border-emerald-500 text-slate-200 transition"
@@ -144,6 +152,13 @@ async function handleLogout() {
 
         <div class="grid grid-cols-2 gap-2">
           <NuxtLink
+            to="/play"
+            active-class="bg-emerald-600/20 border-emerald-500/50 text-emerald-300"
+            class="col-span-2 px-3 py-2.5 rounded-xl text-xs font-bold text-center bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"
+          >
+            📍 Golf GPS trên sân
+          </NuxtLink>
+          <NuxtLink
             to="/analyze"
             active-class="bg-emerald-600/20 border-emerald-500/50 text-emerald-300"
             class="px-3 py-2.5 rounded-xl text-xs font-semibold text-center bg-slate-900 border border-slate-800 text-slate-100"
@@ -176,6 +191,12 @@ async function handleLogout() {
 
       <template v-else>
         <div class="grid grid-cols-2 gap-2">
+          <NuxtLink
+            to="/play"
+            class="col-span-2 px-3 py-2.5 rounded-xl text-xs font-bold text-center bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"
+          >
+            📍 Golf GPS trên sân
+          </NuxtLink>
           <NuxtLink
             to="/login"
             class="px-3 py-2.5 rounded-xl text-xs font-semibold text-center bg-slate-900 border border-slate-700 text-slate-100"

@@ -1,0 +1,698 @@
+<script setup lang="ts">
+import 'leaflet/dist/leaflet.css'
+import { formatDistance, haversineMeters, type LatLng } from '../../../shared/engine/golf-gps'
+
+definePageMeta({ layout: false })
+
+interface EditableHole {
+  holeNumber: number
+  par: number | null
+  handicap: number | null
+  teePoint: LatLng | null
+  greenCenter: LatLng | null
+  greenPolygon: LatLng[]
+}
+
+interface CourseItem {
+  id: string
+  name: string
+  centerLat: number
+  centerLng: number
+  status: 'complete' | 'partial' | 'boundary_only' | 'verified'
+  holesCount: number
+  greensCount: number
+}
+
+const route = useRoute()
+const courses = ref<CourseItem[]>([])
+const searchQuery = ref('')
+const statusFilter = ref<'all' | 'boundary_only' | 'partial' | 'complete' | 'verified'>('all')
+const selectedCourseId = ref('')
+const holes = ref<EditableHole[]>([])
+const activeHoleIdx = ref(0)
+const drawMode = ref<'tee' | 'green_poly' | 'green_point'>('tee')
+const markVerified = ref(true)
+
+const saving = ref(false)
+const saveMsg = ref<string | null>(null)
+const errorMsg = ref<string | null>(null)
+const mobileDrawerOpen = ref(false)
+
+const mapContainer = ref<HTMLDivElement | null>(null)
+let L: typeof import('leaflet') | null = null
+let map: import('leaflet').Map | null = null
+let drawLayer: import('leaflet').LayerGroup | null = null
+
+const filteredCourses = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return courses.value.filter((c) => {
+    if (statusFilter.value !== 'all' && c.status !== statusFilter.value) return false
+    if (q && !c.name.toLowerCase().includes(q)) return false
+    return true
+  })
+})
+
+const currentCourse = computed(() =>
+  courses.value.find((c) => c.id === selectedCourseId.value) ?? null,
+)
+
+const activeHole = computed(() => holes.value[activeHoleIdx.value] ?? null)
+
+const activeHoleYards = computed(() => {
+  const h = activeHole.value
+  if (!h?.teePoint || !h?.greenCenter) return null
+  return formatDistance(haversineMeters(h.teePoint, h.greenCenter), 'yards')
+})
+
+function computeCentroid(pts: LatLng[]): LatLng {
+  let lat = 0
+  let lng = 0
+  for (const p of pts) {
+    lat += p.lat
+    lng += p.lng
+  }
+  return {
+    lat: Number((lat / pts.length).toFixed(6)),
+    lng: Number((lng / pts.length).toFixed(6)),
+  }
+}
+
+function init18Holes() {
+  const existingMap = new Map(holes.value.map((h) => [h.holeNumber, h]))
+  const next: EditableHole[] = []
+  for (let i = 1; i <= 18; i++) {
+    next.push(
+      existingMap.get(i) ?? {
+        holeNumber: i,
+        par: 4,
+        handicap: null,
+        teePoint: null,
+        greenCenter: null,
+        greenPolygon: [],
+      },
+    )
+  }
+  holes.value = next
+  activeHoleIdx.value = 0
+  renderMapOverlays()
+}
+
+function addHole() {
+  const nextNum = holes.value.length > 0 ? Math.max(...holes.value.map((h) => h.holeNumber)) + 1 : 1
+  holes.value.push({
+    holeNumber: nextNum,
+    par: 4,
+    handicap: null,
+    teePoint: null,
+    greenCenter: null,
+    greenPolygon: [],
+  })
+  activeHoleIdx.value = holes.value.length - 1
+  renderMapOverlays()
+}
+
+function clearActiveGreen() {
+  if (!activeHole.value) return
+  activeHole.value.greenPolygon = []
+  activeHole.value.greenCenter = null
+  renderMapOverlays()
+}
+
+function undoGreenPoint() {
+  if (!activeHole.value || activeHole.value.greenPolygon.length === 0) return
+  activeHole.value.greenPolygon.pop()
+  activeHole.value.greenCenter =
+    activeHole.value.greenPolygon.length > 0 ? computeCentroid(activeHole.value.greenPolygon) : null
+  renderMapOverlays()
+}
+
+function renderMapOverlays() {
+  if (!L || !map || !drawLayer) return
+  drawLayer.clearLayers()
+
+  // Draw all other holes faintly for context
+  for (let i = 0; i < holes.value.length; i++) {
+    const h = holes.value[i]!
+    const isActive = i === activeHoleIdx.value
+
+    if (h.teePoint && h.greenCenter) {
+      L.polyline(
+        [
+          [h.teePoint.lat, h.teePoint.lng],
+          [h.greenCenter.lat, h.greenCenter.lng],
+        ],
+        {
+          color: isActive ? '#ffffff' : '#94a3b8',
+          weight: isActive ? 2.5 : 1.5,
+          opacity: isActive ? 0.9 : 0.4,
+          dashArray: '5, 6',
+        },
+      ).addTo(drawLayer)
+    }
+
+    if (h.teePoint) {
+      L.circleMarker([h.teePoint.lat, h.teePoint.lng], {
+        radius: isActive ? 7 : 4,
+        color: '#fff',
+        weight: 2,
+        fillColor: isActive ? '#3b82f6' : '#64748b',
+        fillOpacity: 1,
+      })
+        .bindTooltip(`Hố ${h.holeNumber} Tee`, { direction: 'top' })
+        .addTo(drawLayer)
+    }
+
+    if (h.greenPolygon.length >= 2) {
+      L.polygon(
+        h.greenPolygon.map((p) => [p.lat, p.lng] as [number, number]),
+        {
+          color: isActive ? '#34d399' : '#6ee7b7',
+          weight: isActive ? 2.5 : 1,
+          fillColor: '#10b981',
+          fillOpacity: isActive ? 0.4 : 0.18,
+        },
+      ).addTo(drawLayer)
+    }
+
+    if (isActive && h.greenPolygon.length > 0) {
+      for (const pt of h.greenPolygon) {
+        L.circleMarker([pt.lat, pt.lng], {
+          radius: 4,
+          color: '#fff',
+          weight: 1.5,
+          fillColor: '#10b981',
+          fillOpacity: 1,
+        }).addTo(drawLayer)
+      }
+    }
+
+    if (h.greenCenter) {
+      L.circleMarker([h.greenCenter.lat, h.greenCenter.lng], {
+        radius: isActive ? 6 : 4,
+        color: '#fff',
+        weight: 2,
+        fillColor: isActive ? '#ef4444' : '#f87171',
+        fillOpacity: 1,
+      })
+        .bindTooltip(`Hố ${h.holeNumber} Green`, { direction: 'top' })
+        .addTo(drawLayer)
+    }
+  }
+}
+
+async function selectCourse(course: CourseItem) {
+  selectedCourseId.value = course.id
+  saveMsg.value = null
+  errorMsg.value = null
+
+  try {
+    const res = await fetch(`/api/golf/courses/${course.id}`)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as {
+      holes: Array<{
+        holeNumber: number
+        par: number | null
+        handicap: number | null
+        teePoint: LatLng | null
+        greenCenter: LatLng | null
+        greenPolygon: LatLng[] | null
+      }>
+    }
+
+    holes.value = data.holes.map((h) => ({
+      holeNumber: h.holeNumber,
+      par: h.par,
+      handicap: h.handicap,
+      teePoint: h.teePoint,
+      greenCenter: h.greenCenter,
+      greenPolygon: h.greenPolygon ?? [],
+    }))
+
+    if (holes.value.length === 0) {
+      init18Holes()
+    } else {
+      activeHoleIdx.value = 0
+    }
+
+    if (map) {
+      map.setView([course.centerLat, course.centerLng], 16)
+    }
+    renderMapOverlays()
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err)
+  }
+}
+
+async function saveCourseHoles() {
+  if (!currentCourse.value) return
+  saving.value = true
+  saveMsg.value = null
+  errorMsg.value = null
+
+  try {
+    const validHoles = holes.value.filter((h) => h.teePoint || h.greenCenter)
+    const res = await fetch(`/api/golf/courses/${currentCourse.value.id}/holes`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        holes: validHoles.map((h) => ({
+          holeNumber: h.holeNumber,
+          par: h.par,
+          handicap: h.handicap,
+          teePoint: h.teePoint,
+          greenCenter: h.greenCenter,
+          greenPolygon: h.greenPolygon.length >= 3 ? h.greenPolygon : null,
+        })),
+        markVerified: markVerified.value,
+      }),
+    })
+
+    if (!res.ok) {
+      const txt = await res.text()
+      throw new Error(`Lưu thất bại (${res.status}): ${txt}`)
+    }
+
+    const updated = (await res.json()) as { course: CourseItem }
+    const idx = courses.value.findIndex((c) => c.id === updated.course.id)
+    if (idx !== -1) {
+      courses.value[idx] = { ...courses.value[idx]!, ...updated.course }
+    }
+    saveMsg.value = `Đã lưu ${validHoles.length} hố vào Neon Postgres (${updated.course.status})!`
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    saving.value = false
+  }
+}
+
+watch(activeHoleIdx, () => {
+  const h = activeHole.value
+  if (map && h) {
+    const focus = h.teePoint ?? h.greenCenter
+    if (focus) map.panTo([focus.lat, focus.lng])
+  }
+  renderMapOverlays()
+})
+
+watch(filteredCourses, (list) => {
+  if (list.length > 0 && !list.some((c) => c.id === selectedCourseId.value)) {
+    selectCourse(list[0]!)
+  }
+})
+
+onMounted(async () => {
+  try {
+    const res = await fetch('/api/golf/courses')
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as { courses: CourseItem[] }
+    courses.value = data.courses
+
+    L = await import('leaflet')
+    await nextTick()
+
+    if (mapContainer.value) {
+      const first = courses.value[0]
+      map = L.map(mapContainer.value, {
+        center: first ? [first.centerLat, first.centerLng] : [10.86, 106.9],
+        zoom: 16,
+      })
+
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+          maxNativeZoom: 17,
+          maxZoom: 20,
+          attribution: 'Tiles © Esri & © OpenStreetMap contributors',
+        },
+      ).addTo(map)
+
+      drawLayer = L.layerGroup().addTo(map)
+
+      map.on('click', (e: import('leaflet').LeafletMouseEvent) => {
+        const h = activeHole.value
+        if (!h) return
+        const pt: LatLng = {
+          lat: Number(e.latlng.lat.toFixed(6)),
+          lng: Number(e.latlng.lng.toFixed(6)),
+        }
+
+        if (drawMode.value === 'tee') {
+          h.teePoint = pt
+        } else if (drawMode.value === 'green_point') {
+          h.greenCenter = pt
+          h.greenPolygon = []
+        } else if (drawMode.value === 'green_poly') {
+          h.greenPolygon.push(pt)
+          h.greenCenter = computeCentroid(h.greenPolygon)
+        }
+        renderMapOverlays()
+      })
+
+      const queryCourseId = typeof route.query.courseId === 'string' ? route.query.courseId : ''
+      const initialCourse = courses.value.find((c) => c.id === queryCourseId) ?? first
+      if (initialCourse) {
+        await selectCourse(initialCourse)
+      }
+    }
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err)
+  }
+})
+
+onBeforeUnmount(() => {
+  map?.remove()
+  map = null
+})
+</script>
+
+<template>
+  <div class="fixed inset-0 h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden">
+    <!-- Compact Responsive Header -->
+    <header class="border-b border-slate-800 bg-slate-900 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-2 shrink-0 z-30">
+      <div class="flex items-center gap-2 min-w-0">
+        <NuxtLink
+          to="/play"
+          class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 shrink-0"
+        >
+          ← /play
+        </NuxtLink>
+        <div class="min-w-0">
+          <h1 class="text-xs sm:text-sm font-bold truncate">Course Mapper</h1>
+          <p class="text-[10px] text-slate-400 truncate hidden sm:block">
+            Chấm Tee &amp; vẽ đa giác Green → Lưu Neon Postgres
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          class="lg:hidden px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-100"
+          @click="mobileDrawerOpen = !mobileDrawerOpen"
+        >
+          {{ mobileDrawerOpen ? '✕ Bản đồ' : '⚙️ Sân & Hố' }}
+        </button>
+
+        <label class="hidden sm:inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+          <input v-model="markVerified" type="checkbox" class="accent-emerald-500">
+          Verified
+        </label>
+
+        <button
+          :disabled="saving || !currentCourse"
+          class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold transition"
+          @click="saveCourseHoles"
+        >
+          {{ saving ? 'Đang lưu...' : '💾 Lưu' }}
+        </button>
+      </div>
+    </header>
+
+    <!-- Body: Desktop 2-col, Mobile full-screen map + slide-over drawer -->
+    <div class="relative flex-1 flex min-h-0">
+      <!-- Sidebar (Desktop static, Mobile overlay drawer) -->
+      <aside
+        class="border-r border-slate-800 bg-slate-900/95 backdrop-blur-md p-3 flex flex-col gap-3 overflow-y-auto z-20 transition-transform duration-200 w-full max-w-sm lg:w-[360px] lg:static lg:translate-x-0 shrink-0"
+        :class="
+          mobileDrawerOpen
+            ? 'absolute inset-y-0 left-0 translate-x-0 shadow-2xl'
+            : 'absolute inset-y-0 left-0 -translate-x-full pointer-events-none lg:pointer-events-auto'
+        "
+      >
+        <!-- Course filter & list -->
+        <div class="space-y-2">
+          <input
+            v-model="searchQuery"
+            type="text"
+            placeholder="Tìm tên sân golf VN..."
+            class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400"
+          >
+          <div class="flex flex-wrap gap-1 text-[11px]">
+            <button
+              v-for="opt in [
+                { id: 'all', label: 'Tất cả' },
+                { id: 'boundary_only', label: 'Chưa vẽ' },
+                { id: 'partial', label: 'Thiếu' },
+                { id: 'complete', label: 'Đủ OSM' },
+                { id: 'verified', label: 'Verified' },
+              ]"
+              :key="opt.id"
+              class="px-2 py-1 rounded font-semibold transition"
+              :class="
+                statusFilter === opt.id
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              "
+              @click="statusFilter = opt.id as any"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+
+          <select
+            :value="selectedCourseId"
+            class="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+            @change="
+              (e) => {
+                const c = courses.find((x) => x.id === (e.target as HTMLSelectElement).value)
+                if (c) selectCourse(c)
+              }
+            "
+          >
+            <option v-if="filteredCourses.length === 0" value="">Không có sân nào</option>
+            <option v-for="c in filteredCourses" :key="c.id" :value="c.id">
+              [{{ c.status }}] {{ c.name }} ({{ c.holesCount }}h)
+            </option>
+          </select>
+        </div>
+
+        <div v-if="saveMsg" class="p-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-300">
+          {{ saveMsg }}
+        </div>
+        <div v-if="errorMsg" class="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300">
+          {{ errorMsg }}
+        </div>
+
+        <!-- Hole selector -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-white">Danh sách hố ({{ holes.length }})</span>
+            <div class="flex gap-1">
+              <button
+                class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200"
+                @click="init18Holes"
+              >
+                Tạo 18 hố
+              </button>
+              <button
+                class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-emerald-300"
+                @click="addHole"
+              >
+                + Hố
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-1 max-h-28 overflow-y-auto">
+            <button
+              v-for="(h, idx) in holes"
+              :key="`${h.holeNumber}-${idx}`"
+              class="w-9 h-7 rounded text-xs font-bold transition relative"
+              :class="
+                idx === activeHoleIdx
+                  ? 'bg-emerald-500 text-slate-950'
+                  : h.teePoint && h.greenCenter
+                    ? 'bg-emerald-950/70 border border-emerald-500/40 text-emerald-300'
+                    : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+              "
+              @click="activeHoleIdx = idx"
+            >
+              {{ h.holeNumber }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Active hole editor -->
+        <div v-if="activeHole" class="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-extrabold text-white">Đang vẽ: Hố {{ activeHole.holeNumber }}</span>
+            <span v-if="activeHoleYards" class="text-xs font-mono text-emerald-400">
+              ~{{ activeHoleYards }} yds
+            </span>
+          </div>
+
+          <!-- Par picker -->
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-slate-400 w-12">Par:</span>
+            <button
+              v-for="p in [3, 4, 5]"
+              :key="p"
+              class="flex-1 py-1 rounded-lg text-xs font-bold transition"
+              :class="
+                activeHole.par === p
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              "
+              @click="activeHole.par = p"
+            >
+              Par {{ p }}
+            </button>
+          </div>
+
+          <!-- Click mode -->
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold text-slate-400 uppercase">Chế độ click trên bản đồ</div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button
+                class="py-2 px-1 rounded-lg text-[11px] font-bold border transition"
+                :class="
+                  drawMode === 'tee'
+                    ? 'bg-blue-500/20 border-blue-400 text-blue-300'
+                    : 'bg-slate-800 border-slate-700 text-slate-300'
+                "
+                @click="drawMode = 'tee'"
+              >
+                1. Chấm Tee
+              </button>
+              <button
+                class="py-2 px-1 rounded-lg text-[11px] font-bold border transition"
+                :class="
+                  drawMode === 'green_poly'
+                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                    : 'bg-slate-800 border-slate-700 text-slate-300'
+                "
+                @click="drawMode = 'green_poly'"
+              >
+                2. Vẽ Green
+              </button>
+              <button
+                class="py-2 px-1 rounded-lg text-[11px] font-bold border transition"
+                :class="
+                  drawMode === 'green_point'
+                    ? 'bg-red-500/20 border-red-400 text-red-300'
+                    : 'bg-slate-800 border-slate-700 text-slate-300'
+                "
+                @click="drawMode = 'green_point'"
+              >
+                Tâm cờ nhanh
+              </button>
+            </div>
+          </div>
+
+          <div class="text-[11px] text-slate-400 space-y-1">
+            <div>
+              Tee:
+              <span class="text-slate-200 font-mono">
+                {{ activeHole.teePoint ? `${activeHole.teePoint.lat}, ${activeHole.teePoint.lng}` : 'Chưa chấm' }}
+              </span>
+            </div>
+            <div>
+              Green:
+              <span class="text-slate-200 font-mono">
+                {{
+                  activeHole.greenCenter
+                    ? `${activeHole.greenPolygon.length} đỉnh (${activeHole.greenCenter.lat}, ${activeHole.greenCenter.lng})`
+                    : 'Chưa chấm'
+                }}
+              </span>
+            </div>
+          </div>
+
+          <div class="flex gap-2">
+            <button
+              class="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300"
+              @click="undoGreenPoint"
+            >
+              Hoàn tác đỉnh Green
+            </button>
+            <button
+              class="flex-1 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/60 text-xs text-rose-300"
+              @click="clearActiveGreen"
+            >
+              Xóa Green
+            </button>
+          </div>
+
+          <button
+            class="lg:hidden w-full py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold"
+            @click="mobileDrawerOpen = false"
+          >
+            Quay lại bản đồ để chấm →
+          </button>
+        </div>
+      </aside>
+
+      <!-- Full-height Map -->
+      <main class="relative flex-1 min-h-0">
+        <div ref="mapContainer" class="w-full h-full" />
+
+        <!-- Mobile floating quick draw bar at bottom of map -->
+        <div
+          v-if="activeHole && !mobileDrawerOpen"
+          class="lg:hidden absolute inset-x-2 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-[500] bg-slate-950/92 backdrop-blur-md border border-slate-700 rounded-2xl p-2 shadow-2xl space-y-2"
+        >
+          <div class="flex items-center justify-between gap-2 px-1">
+            <div class="text-xs font-bold text-white truncate">
+              {{ currentCourse?.name }}
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button
+                class="w-7 h-7 rounded bg-slate-800 text-xs font-bold disabled:opacity-30"
+                :disabled="activeHoleIdx <= 0"
+                @click="activeHoleIdx--"
+              >
+                ‹
+              </button>
+              <span class="text-xs font-extrabold text-emerald-300 px-1">
+                Hố {{ activeHole.holeNumber }}
+              </span>
+              <button
+                class="w-7 h-7 rounded bg-slate-800 text-xs font-bold disabled:opacity-30"
+                :disabled="activeHoleIdx >= holes.length - 1"
+                @click="activeHoleIdx++"
+              >
+                ›
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-4 gap-1.5">
+            <button
+              class="py-2 rounded-lg text-[11px] font-bold border"
+              :class="
+                drawMode === 'tee'
+                  ? 'bg-blue-500/25 border-blue-400 text-blue-300'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              "
+              @click="drawMode = 'tee'"
+            >
+              1. Tee
+            </button>
+            <button
+              class="py-2 rounded-lg text-[11px] font-bold border"
+              :class="
+                drawMode === 'green_poly'
+                  ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              "
+              @click="drawMode = 'green_poly'"
+            >
+              2. Green
+            </button>
+            <button
+              class="py-2 rounded-lg text-[11px] font-bold bg-slate-800 border border-slate-700 text-slate-200"
+              @click="undoGreenPoint"
+            >
+              ↶ Undo
+            </button>
+            <button
+              class="py-2 rounded-lg text-[11px] font-bold bg-rose-950/70 border border-rose-800/60 text-rose-300"
+              @click="clearActiveGreen"
+            >
+              Xóa G
+            </button>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</template>

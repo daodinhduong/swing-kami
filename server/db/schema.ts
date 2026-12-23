@@ -66,6 +66,19 @@ export const swingPhaseEnum = pgEnum('swing_phase', [
   'p8_finish',
 ])
 
+export const courseStatusEnum = pgEnum('course_status', [
+  'complete',
+  'partial',
+  'boundary_only',
+  'verified',
+])
+
+export const roundStatusEnum = pgEnum('round_status', [
+  'in_progress',
+  'completed',
+  'abandoned',
+])
+
 // ==========================================
 // JSONB Type Definitions
 // ==========================================
@@ -88,6 +101,18 @@ export interface Landmark2D {
   x: number
   y: number
   visibility?: number
+}
+
+export interface GpsPoint {
+  lat: number
+  lng: number
+}
+
+export interface GpsBounds {
+  minLat: number
+  maxLat: number
+  minLng: number
+  maxLng: number
 }
 
 // ==========================================
@@ -182,6 +207,129 @@ export const swingFrames = pgTable(
   ],
 )
 
+// ==========================================
+// Golf GPS Tables (Courses, Holes, Rounds, Club Bag)
+// ==========================================
+
+/**
+ * 5. golf_courses (Imported from OSM or created via internal course mapper)
+ */
+export const golfCourses = pgTable(
+  'golf_courses',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    osmId: varchar('osm_id', { length: 64 }).unique(),
+    name: varchar('name', { length: 255 }).notNull(),
+    nameEn: varchar('name_en', { length: 255 }),
+    country: varchar('country', { length: 8 }).default('VN').notNull(),
+    website: varchar('website', { length: 512 }),
+    centerLat: real('center_lat').notNull(),
+    centerLng: real('center_lng').notNull(),
+    bounds: jsonb('bounds').$type<GpsBounds | null>(),
+    status: courseStatusEnum('status').default('boundary_only').notNull(),
+    holesCount: integer('holes_count').default(0).notNull(),
+    greensCount: integer('greens_count').default(0).notNull(),
+    bunkersCount: integer('bunkers_count').default(0).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('golf_courses_status_idx').on(table.status),
+    index('golf_courses_country_idx').on(table.country),
+  ],
+)
+
+/**
+ * 6. golf_holes (Per-hole tee, green polygon, par, and play line)
+ */
+export const golfHoles = pgTable(
+  'golf_holes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    courseId: uuid('course_id')
+      .notNull()
+      .references(() => golfCourses.id, { onDelete: 'cascade' }),
+    osmId: varchar('osm_id', { length: 64 }),
+    holeNumber: integer('hole_number').notNull(),
+    par: integer('par'),
+    handicap: integer('handicap'),
+    teePoint: jsonb('tee_point').$type<GpsPoint | null>(),
+    greenCenter: jsonb('green_center').$type<GpsPoint | null>(),
+    greenPolygon: jsonb('green_polygon').$type<GpsPoint[] | null>(),
+    holeLine: jsonb('hole_line').$type<GpsPoint[] | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('golf_holes_course_num_idx').on(table.courseId, table.holeNumber),
+  ],
+)
+
+/**
+ * 7. golf_rounds (User scorecard sessions on a course)
+ */
+export const golfRounds = pgTable(
+  'golf_rounds',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    courseId: uuid('course_id')
+      .notNull()
+      .references(() => golfCourses.id, { onDelete: 'cascade' }),
+    status: roundStatusEnum('status').default('in_progress').notNull(),
+    totalStrokes: integer('total_strokes').default(0).notNull(),
+    totalPar: integer('total_par').default(0).notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('golf_rounds_user_started_idx').on(table.userId, table.startedAt),
+  ],
+)
+
+/**
+ * 8. golf_round_holes (Hole-by-hole scores within a round)
+ */
+export const golfRoundHoles = pgTable(
+  'golf_round_holes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    roundId: uuid('round_id')
+      .notNull()
+      .references(() => golfRounds.id, { onDelete: 'cascade' }),
+    holeId: uuid('hole_id').references(() => golfHoles.id, { onDelete: 'set null' }),
+    holeNumber: integer('hole_number').notNull(),
+    par: integer('par'),
+    strokes: integer('strokes').notNull(),
+    putts: integer('putts'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('golf_round_holes_round_hole_idx').on(table.roundId, table.holeNumber),
+  ],
+)
+
+/**
+ * 9. player_club_distances (Personal club bag carry distances for Caddie suggestions)
+ */
+export const playerClubDistances = pgTable(
+  'player_club_distances',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    clubType: clubTypeEnum('club_type').notNull(),
+    carryYards: integer('carry_yards').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('player_club_distances_user_club_idx').on(table.userId, table.clubType),
+  ],
+)
+
 export type User = typeof users.$inferSelect
 export type NewUser = typeof users.$inferInsert
 export type PlayerProfile = typeof playerProfiles.$inferSelect
@@ -190,3 +338,13 @@ export type SwingSession = typeof swingSessions.$inferSelect
 export type NewSwingSession = typeof swingSessions.$inferInsert
 export type SwingFrame = typeof swingFrames.$inferSelect
 export type NewSwingFrame = typeof swingFrames.$inferInsert
+export type GolfCourse = typeof golfCourses.$inferSelect
+export type NewGolfCourse = typeof golfCourses.$inferInsert
+export type GolfHole = typeof golfHoles.$inferSelect
+export type NewGolfHole = typeof golfHoles.$inferInsert
+export type GolfRound = typeof golfRounds.$inferSelect
+export type NewGolfRound = typeof golfRounds.$inferInsert
+export type GolfRoundHole = typeof golfRoundHoles.$inferSelect
+export type NewGolfRoundHole = typeof golfRoundHoles.$inferInsert
+export type PlayerClubDistance = typeof playerClubDistances.$inferSelect
+export type NewPlayerClubDistance = typeof playerClubDistances.$inferInsert
