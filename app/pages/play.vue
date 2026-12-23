@@ -7,6 +7,7 @@ import {
   formatDistance,
   haversineMeters,
   metersToYards,
+  normalizeViSearch,
   suggestClubFromBag,
   type ClubDistanceEntry,
   type LatLng,
@@ -82,10 +83,10 @@ let dynamicLayerGroup: import('leaflet').LayerGroup | null = null
 let playerMarker: import('leaflet').Marker | null = null
 
 const filteredCourses = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase()
+  const q = normalizeViSearch(searchQuery.value)
   return courses.value.filter((c) => {
     if (c.holesCount === 0) return false
-    if (q && !c.name.toLowerCase().includes(q)) return false
+    if (q && !normalizeViSearch(c.name).includes(q)) return false
     return true
   })
 })
@@ -581,6 +582,20 @@ watch([playerPos, targetPos, unit], () => {
 
 onMounted(async () => {
   await Promise.all([loadCourses(), loadClubBag()])
+
+  // Automatically sort nearest courses to the top if browser GPS is available
+  if ('geolocation' in navigator) {
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        await loadCourses(pos.coords.latitude, pos.coords.longitude)
+        nearbyMsg.value = 'Đã tự động đề xuất các sân gần vị trí của bạn lên trên.'
+      },
+      () => {
+        // Silently ignore if user declines GPS permission
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+    )
+  }
 })
 
 onBeforeUnmount(() => {

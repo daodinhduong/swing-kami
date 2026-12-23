@@ -21,6 +21,16 @@ export interface ClubSuggestion {
 const EARTH_RADIUS_M = 6371000
 const METERS_TO_YARDS = 1.0936133
 
+export function normalizeViSearch(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim()
+}
+
 export function haversineMeters(a: LatLng, b: LatLng): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180
   const dLat = toRad(b.lat - a.lat)

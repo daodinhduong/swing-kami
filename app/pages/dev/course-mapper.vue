@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import 'leaflet/dist/leaflet.css'
-import { formatDistance, haversineMeters, type LatLng } from '../../../shared/engine/golf-gps'
+import {
+  formatDistance,
+  haversineMeters,
+  normalizeViSearch,
+  type LatLng,
+} from '../../../shared/engine/golf-gps'
 
 definePageMeta({ layout: false })
 
@@ -21,6 +26,7 @@ interface CourseItem {
   status: 'complete' | 'partial' | 'boundary_only' | 'verified'
   holesCount: number
   greensCount: number
+  distanceKm?: number | null
 }
 
 const route = useRoute()
@@ -38,19 +44,70 @@ const saveMsg = ref<string | null>(null)
 const errorMsg = ref<string | null>(null)
 const mobileDrawerOpen = ref(!route.query.courseId)
 
+// Add new missing course form
+const showAddCourse = ref(false)
+const newCourseName = ref('')
+const newCourseLat = ref('')
+const newCourseLng = ref('')
+const creatingCourse = ref(false)
+
+async function createNewCourse() {
+  const name = newCourseName.value.trim()
+  const lat = Number(newCourseLat.value)
+  const lng = Number(newCourseLng.value)
+  if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    errorMsg.value = 'Vui lòng nhập tên sân và tọa độ Lat, Lng hợp lệ (lấy từ Google Maps).'
+    return
+  }
+  creatingCourse.value = true
+  errorMsg.value = null
+  try {
+    const res = await fetch('/api/golf/courses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, centerLat: lat, centerLng: lng }),
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as { course: CourseItem }
+    courses.value.unshift(data.course)
+    statusFilter.value = 'all'
+    searchQuery.value = ''
+    showAddCourse.value = false
+    newCourseName.value = ''
+    newCourseLat.value = ''
+    newCourseLng.value = ''
+    await selectCourse(data.course, true)
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    creatingCourse.value = false
+  }
+}
+
 const mapContainer = ref<HTMLDivElement | null>(null)
 let L: typeof import('leaflet') | null = null
 let map: import('leaflet').Map | null = null
 let drawLayer: import('leaflet').LayerGroup | null = null
 
 const filteredCourses = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase()
+  const q = normalizeViSearch(searchQuery.value)
   return courses.value.filter((c) => {
     if (statusFilter.value !== 'all' && c.status !== statusFilter.value) return false
-    if (q && !c.name.toLowerCase().includes(q)) return false
+    if (q && !normalizeViSearch(c.name).includes(q)) return false
     return true
   })
 })
+
+function sortCoursesByUserPos(lat: number, lng: number) {
+  courses.value = courses.value
+    .map((c) => ({
+      ...c,
+      distanceKm: Number(
+        (haversineMeters({ lat, lng }, { lat: c.centerLat, lng: c.centerLng }) / 1000).toFixed(1),
+      ),
+    }))
+    .sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity))
+}
 
 const currentCourse = computed(() =>
   courses.value.find((c) => c.id === selectedCourseId.value) ?? null,
@@ -357,6 +414,19 @@ onMounted(async () => {
       if (initialCourse) {
         await selectCourse(initialCourse)
       }
+
+      // Automatically prioritize courses closest to current GPS location
+      if ('geolocation' in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            sortCoursesByUserPos(pos.coords.latitude, pos.coords.longitude)
+          },
+          () => {
+            // Ignore if GPS denied
+          },
+          { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+        )
+      }
     }
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err)
@@ -424,12 +494,51 @@ onBeforeUnmount(() => {
       >
         <!-- Course filter & list -->
         <div class="space-y-2">
-          <input
-            v-model="searchQuery"
-            type="text"
-            placeholder="Tìm tên sân golf VN..."
-            class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400"
-          >
+          <div class="flex gap-1.5">
+            <input
+              v-model="searchQuery"
+              type="text"
+              placeholder="Tìm sân (không cần dấu, VD: long bien)..."
+              class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400"
+            >
+            <button
+              class="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold shrink-0"
+              @click="showAddCourse = !showAddCourse"
+            >
+              + Sân
+            </button>
+          </div>
+
+          <div v-if="showAddCourse" class="p-2.5 rounded-xl bg-slate-950 border border-emerald-500/40 space-y-2">
+            <div class="text-[11px] font-bold text-emerald-300">Thêm sân golf mới (nếu OSM thiếu)</div>
+            <input
+              v-model="newCourseName"
+              type="text"
+              placeholder="Tên sân (VD: Sân Golf Tam Đảo)"
+              class="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-white"
+            >
+            <div class="grid grid-cols-2 gap-1.5">
+              <input
+                v-model="newCourseLat"
+                type="text"
+                placeholder="Lat (VD: 21.4486)"
+                class="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-xs text-white font-mono"
+              >
+              <input
+                v-model="newCourseLng"
+                type="text"
+                placeholder="Lng (VD: 105.6111)"
+                class="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-xs text-white font-mono"
+              >
+            </div>
+            <button
+              :disabled="creatingCourse"
+              class="w-full py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold"
+              @click="createNewCourse"
+            >
+              {{ creatingCourse ? 'Đang tạo...' : 'Tạo sân & mở bản đồ' }}
+            </button>
+          </div>
           <div class="flex flex-wrap gap-1 text-[11px]">
             <button
               v-for="opt in [
@@ -468,18 +577,23 @@ onBeforeUnmount(() => {
               @click="selectCourse(c, true)"
             >
               <span class="truncate">{{ c.name }}</span>
-              <span
-                class="text-[10px] px-1.5 py-0.5 rounded shrink-0 font-semibold"
-                :class="
-                  c.status === 'verified' || c.status === 'complete'
-                    ? 'bg-emerald-500/20 text-emerald-300'
-                    : c.status === 'partial'
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'bg-slate-800 text-slate-400'
-                "
-              >
-                {{ c.holesCount }}h
-              </span>
+              <div class="flex items-center gap-1 shrink-0">
+                <span v-if="c.distanceKm != null" class="text-[10px] text-sky-300 font-mono">
+                  {{ c.distanceKm }}km
+                </span>
+                <span
+                  class="text-[10px] px-1.5 py-0.5 rounded font-semibold"
+                  :class="
+                    c.status === 'verified' || c.status === 'complete'
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : c.status === 'partial'
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-slate-800 text-slate-400'
+                  "
+                >
+                  {{ c.holesCount }}h
+                </span>
+              </div>
             </button>
           </div>
         </div>
