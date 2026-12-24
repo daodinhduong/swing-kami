@@ -266,15 +266,14 @@ async function startCourse(course: CourseSummary) {
   await initMap()
 }
 
-async function updateCurrentHoleScore(deltaStrokes: number, deltaPutts = 0) {
+async function persistHoleScore(strokes: number, putts: number) {
   const h = currentHole.value
   if (!h) return
-  const cur = currentHoleScore.value
   const next: HoleScore = {
     holeNumber: h.holeNumber,
     par: h.par ?? 4,
-    strokes: Math.max(1, Math.min(20, cur.strokes + deltaStrokes)),
-    putts: Math.max(0, Math.min(10, cur.putts + deltaPutts)),
+    strokes: Math.max(1, Math.min(20, Math.round(strokes))),
+    putts: Math.max(0, Math.min(10, Math.round(putts))),
   }
   scoresByHole.value = { ...scoresByHole.value, [h.holeNumber]: next }
   saveOfflineState()
@@ -296,6 +295,41 @@ async function updateCurrentHoleScore(deltaStrokes: number, deltaPutts = 0) {
       // keep offline score
     }
   }
+}
+
+async function updateCurrentHoleScore(deltaStrokes: number, deltaPutts = 0) {
+  const cur = currentHoleScore.value
+  await persistHoleScore(cur.strokes + deltaStrokes, cur.putts + deltaPutts)
+}
+
+async function onDiffInputCommit(event: Event) {
+  const input = event.target as HTMLInputElement
+  const raw = input.value.trim().toUpperCase()
+  const par = currentHoleScore.value.par ?? 4
+  let diff: number
+  if (raw === '' || raw === 'E' || raw === '0') {
+    diff = 0
+  } else {
+    const parsed = Number.parseInt(raw, 10)
+    if (!Number.isFinite(parsed)) {
+      input.value = currentHoleDiffStr.value
+      return
+    }
+    diff = parsed
+  }
+  await persistHoleScore(par + diff, currentHoleScore.value.putts)
+  input.value = currentHoleDiffStr.value
+}
+
+async function onPuttsInputCommit(event: Event) {
+  const input = event.target as HTMLInputElement
+  const parsed = Number.parseInt(input.value.trim(), 10)
+  if (!Number.isFinite(parsed)) {
+    input.value = String(currentHoleScore.value.putts)
+    return
+  }
+  await persistHoleScore(currentHoleScore.value.strokes, parsed)
+  input.value = String(currentHoleScore.value.putts)
 }
 
 function createMarkerEl(html: string): HTMLDivElement {
@@ -962,21 +996,25 @@ onBeforeUnmount(() => {
         <div class="grid grid-cols-2 gap-3">
           <div class="bg-slate-900 rounded-xl p-3 text-center border border-slate-800">
             <div class="text-xs text-slate-400 mb-2">± Par (hố này)</div>
-            <div class="flex items-center justify-center gap-3">
+            <div class="flex items-center justify-center gap-2">
               <button
-                class="w-9 h-9 rounded-lg bg-slate-800 text-lg font-bold"
+                class="w-9 h-9 rounded-lg bg-slate-800 text-lg font-bold shrink-0"
                 @click="updateCurrentHoleScore(-1, 0)"
               >
                 -
               </button>
-              <span
-                class="text-2xl font-black w-10"
+              <input
+                type="text"
+                inputmode="text"
+                :value="currentHoleDiffStr"
+                class="w-14 h-9 rounded-lg bg-slate-950 border border-slate-700 text-center text-xl font-black focus:outline-none focus:border-emerald-400"
                 :class="currentHoleDiff > 0 ? 'text-amber-300' : currentHoleDiff < 0 ? 'text-emerald-300' : 'text-white'"
+                @focus="($event.target as HTMLInputElement).select()"
+                @change="onDiffInputCommit"
+                @keydown.enter="($event.target as HTMLInputElement).blur()"
               >
-                {{ currentHoleDiffStr }}
-              </span>
               <button
-                class="w-9 h-9 rounded-lg bg-emerald-500 text-slate-950 text-lg font-bold"
+                class="w-9 h-9 rounded-lg bg-emerald-500 text-slate-950 text-lg font-bold shrink-0"
                 @click="updateCurrentHoleScore(1, 0)"
               >
                 +
@@ -987,16 +1025,26 @@ onBeforeUnmount(() => {
 
           <div class="bg-slate-900 rounded-xl p-3 text-center border border-slate-800">
             <div class="text-xs text-slate-400 mb-2">Số lần gạt (Putts)</div>
-            <div class="flex items-center justify-center gap-3">
+            <div class="flex items-center justify-center gap-2">
               <button
-                class="w-9 h-9 rounded-lg bg-slate-800 text-lg font-bold"
+                class="w-9 h-9 rounded-lg bg-slate-800 text-lg font-bold shrink-0"
                 @click="updateCurrentHoleScore(0, -1)"
               >
                 -
               </button>
-              <span class="text-2xl font-black text-white w-8">{{ currentHoleScore.putts }}</span>
+              <input
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max="10"
+                :value="currentHoleScore.putts"
+                class="w-14 h-9 rounded-lg bg-slate-950 border border-slate-700 text-center text-xl font-black text-white focus:outline-none focus:border-emerald-400"
+                @focus="($event.target as HTMLInputElement).select()"
+                @change="onPuttsInputCommit"
+                @keydown.enter="($event.target as HTMLInputElement).blur()"
+              >
               <button
-                class="w-9 h-9 rounded-lg bg-slate-700 text-white text-lg font-bold"
+                class="w-9 h-9 rounded-lg bg-slate-700 text-white text-lg font-bold shrink-0"
                 @click="updateCurrentHoleScore(0, 1)"
               >
                 +

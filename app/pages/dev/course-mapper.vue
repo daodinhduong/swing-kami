@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import 'leaflet/dist/leaflet.css'
+import 'maplibre-gl/dist/maplibre-gl.css'
 import {
   formatDistance,
   haversineMeters,
@@ -94,7 +94,7 @@ async function updateCourseCenter() {
     if (idx !== -1) {
       courses.value[idx] = { ...courses.value[idx]!, centerLat: data.course.centerLat, centerLng: data.course.centerLng }
     }
-    map?.setView([parsed.lat, parsed.lng], 16)
+    map?.jumpTo({ center: [parsed.lng, parsed.lat], zoom: 16 })
     saveMsg.value = `Đã cập nhật tọa độ tâm sân (${parsed.lat}, ${parsed.lng})!`
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err)
@@ -135,9 +135,9 @@ async function createNewCourse() {
 }
 
 const mapContainer = ref<HTMLDivElement | null>(null)
-let L: typeof import('leaflet') | null = null
-let map: import('leaflet').Map | null = null
-let drawLayer: import('leaflet').LayerGroup | null = null
+const overlayCanvas = ref<HTMLCanvasElement | null>(null)
+let maplibregl: typeof import('maplibre-gl') | null = null
+let map: import('maplibre-gl').Map | null = null
 
 function isCourseApproved(status: CourseItem['status']): boolean {
   return status === 'verified' || status === 'complete'
@@ -248,75 +248,117 @@ function undoGreenPoint() {
 }
 
 function renderMapOverlays() {
-  if (!L || !map || !drawLayer) return
-  drawLayer.clearLayers()
+  const canvas = overlayCanvas.value
+  if (!canvas || !map) return
 
-  // Draw all other holes faintly for context
-  for (let i = 0; i < holes.value.length; i++) {
+  const rect = canvas.getBoundingClientRect()
+  const dpr = window.devicePixelRatio || 1
+  const targetW = Math.round(rect.width * dpr)
+  const targetH = Math.round(rect.height * dpr)
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW
+    canvas.height = targetH
+  }
+
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, rect.width, rect.height)
+
+  const proj = (pt: LatLng) => map!.project([pt.lng, pt.lat])
+
+  // Draw inactive holes first, then active hole on top
+  const orderedIndices = holes.value.map((_, i) => i).sort((a, b) => {
+    if (a === activeHoleIdx.value) return 1
+    if (b === activeHoleIdx.value) return -1
+    return a - b
+  })
+
+  for (const i of orderedIndices) {
     const h = holes.value[i]!
     const isActive = i === activeHoleIdx.value
 
+    // 1. Tee -> Green dashed line
     if (h.teePoint && h.greenCenter) {
-      L.polyline(
-        [
-          [h.teePoint.lat, h.teePoint.lng],
-          [h.greenCenter.lat, h.greenCenter.lng],
-        ],
-        {
-          color: isActive ? '#ffffff' : '#94a3b8',
-          weight: isActive ? 2.5 : 1.5,
-          opacity: isActive ? 0.9 : 0.4,
-          dashArray: '5, 6',
-        },
-      ).addTo(drawLayer)
+      const a = proj(h.teePoint)
+      const b = proj(h.greenCenter)
+      ctx.beginPath()
+      ctx.moveTo(a.x, a.y)
+      ctx.lineTo(b.x, b.y)
+      ctx.lineWidth = isActive ? 2.5 : 1.5
+      ctx.strokeStyle = isActive ? 'rgba(255, 255, 255, 0.9)' : 'rgba(148, 163, 184, 0.45)'
+      ctx.setLineDash([6, 6])
+      ctx.stroke()
+      ctx.setLineDash([])
     }
 
-    if (h.teePoint) {
-      L.circleMarker([h.teePoint.lat, h.teePoint.lng], {
-        radius: isActive ? 7 : 4,
-        color: '#fff',
-        weight: 2,
-        fillColor: isActive ? '#3b82f6' : '#64748b',
-        fillOpacity: 1,
-      })
-        .bindTooltip(`Hố ${h.holeNumber} Tee`, { direction: 'top' })
-        .addTo(drawLayer)
-    }
-
+    // 2. Green polygon
     if (h.greenPolygon.length >= 2) {
-      L.polygon(
-        h.greenPolygon.map((p) => [p.lat, p.lng] as [number, number]),
-        {
-          color: isActive ? '#34d399' : '#6ee7b7',
-          weight: isActive ? 2.5 : 1,
-          fillColor: '#10b981',
-          fillOpacity: isActive ? 0.4 : 0.18,
-        },
-      ).addTo(drawLayer)
+      ctx.beginPath()
+      h.greenPolygon.forEach((pt, idx) => {
+        const p = proj(pt)
+        if (idx === 0) ctx.moveTo(p.x, p.y)
+        else ctx.lineTo(p.x, p.y)
+      })
+      if (h.greenPolygon.length >= 3) ctx.closePath()
+      ctx.fillStyle = isActive ? 'rgba(16, 185, 129, 0.42)' : 'rgba(16, 185, 129, 0.18)'
+      if (h.greenPolygon.length >= 3) ctx.fill()
+      ctx.lineWidth = isActive ? 2.5 : 1.2
+      ctx.strokeStyle = isActive ? '#34d399' : '#6ee7b7'
+      ctx.stroke()
     }
 
+    // 3. Active green polygon vertex handles
     if (isActive && h.greenPolygon.length > 0) {
       for (const pt of h.greenPolygon) {
-        L.circleMarker([pt.lat, pt.lng], {
-          radius: 4,
-          color: '#fff',
-          weight: 1.5,
-          fillColor: '#10b981',
-          fillOpacity: 1,
-        }).addTo(drawLayer)
+        const p = proj(pt)
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2)
+        ctx.fillStyle = '#10b981'
+        ctx.fill()
+        ctx.lineWidth = 1.5
+        ctx.strokeStyle = '#ffffff'
+        ctx.stroke()
       }
     }
 
+    // 4. Tee marker
+    if (h.teePoint) {
+      const p = proj(h.teePoint)
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, isActive ? 7 : 4, 0, Math.PI * 2)
+      ctx.fillStyle = isActive ? '#3b82f6' : '#64748b'
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
+
+      if (isActive) {
+        ctx.font = 'bold 11px sans-serif'
+        ctx.fillStyle = '#ffffff'
+        ctx.textAlign = 'center'
+        ctx.fillText(`T${h.holeNumber}`, p.x, p.y - 11)
+      }
+    }
+
+    // 5. Green center marker
     if (h.greenCenter) {
-      L.circleMarker([h.greenCenter.lat, h.greenCenter.lng], {
-        radius: isActive ? 6 : 4,
-        color: '#fff',
-        weight: 2,
-        fillColor: isActive ? '#ef4444' : '#f87171',
-        fillOpacity: 1,
-      })
-        .bindTooltip(`Hố ${h.holeNumber} Green`, { direction: 'top' })
-        .addTo(drawLayer)
+      const p = proj(h.greenCenter)
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, isActive ? 6.5 : 4, 0, Math.PI * 2)
+      ctx.fillStyle = isActive ? '#ef4444' : '#f87171'
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
+
+      if (isActive) {
+        ctx.font = 'bold 11px sans-serif'
+        ctx.fillStyle = '#fef08a'
+        ctx.textAlign = 'center'
+        ctx.fillText(`H${h.holeNumber}`, p.x, p.y - 11)
+      }
     }
   }
 }
@@ -361,8 +403,11 @@ async function selectCourse(course: CourseItem, closeMobileDrawer = false) {
     }
 
     if (map) {
-      map.setView([course.centerLat, course.centerLng], 16)
-      requestAnimationFrame(() => map?.invalidateSize())
+      map.jumpTo({ center: [course.centerLng, course.centerLat], zoom: 16 })
+      requestAnimationFrame(() => {
+        map?.resize()
+        renderMapOverlays()
+      })
     }
     renderMapOverlays()
   } catch (err) {
@@ -416,7 +461,7 @@ watch(activeHoleIdx, () => {
   const h = activeHole.value
   if (map && h) {
     const focus = h.teePoint ?? h.greenCenter
-    if (focus) map.panTo([focus.lat, focus.lng])
+    if (focus) map.easeTo({ center: [focus.lng, focus.lat], duration: 300 })
   }
   renderMapOverlays()
 })
@@ -434,36 +479,55 @@ onMounted(async () => {
     const data = (await res.json()) as { courses: CourseItem[] }
     courses.value = data.courses
 
-    L = await import('leaflet')
+    const mod = await import('maplibre-gl')
+    maplibregl = (mod.default ?? mod) as typeof import('maplibre-gl')
     await nextTick()
 
     if (mapContainer.value) {
       const first = courses.value[0]
-      map = L.map(mapContainer.value, {
-        center: first ? [first.centerLat, first.centerLng] : [10.86, 106.9],
+      map = new maplibregl.Map({
+        container: mapContainer.value,
+        center: first ? [first.centerLng, first.centerLat] : [106.9, 10.86],
         zoom: 16,
+        maxZoom: 20,
+        attributionControl: false,
+        touchZoomRotate: true,
+        dragRotate: true,
         doubleClickZoom: false,
+        style: {
+          version: 8,
+          sources: {
+            esriSat: {
+              type: 'raster',
+              tiles: [
+                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+              ],
+              tileSize: 256,
+              maxzoom: 17,
+              attribution: '© Esri & © OSM',
+            },
+          },
+          layers: [
+            {
+              id: 'esri-sat-layer',
+              type: 'raster',
+              source: 'esriSat',
+              minzoom: 0,
+              maxzoom: 22,
+            },
+          ],
+        },
       })
 
-      L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        {
-          maxNativeZoom: 17,
-          maxZoom: 20,
-          keepBuffer: 4,
-          updateWhenZooming: false,
-          attribution: 'Tiles © Esri & © OpenStreetMap contributors',
-        },
-      ).addTo(map)
+      map.on('render', renderMapOverlays)
+      map.on('resize', renderMapOverlays)
 
-      drawLayer = L.layerGroup().addTo(map)
-
-      map.on('click', (e: import('leaflet').LeafletMouseEvent) => {
+      map.on('click', (e) => {
         const h = activeHole.value
         if (!h) return
         const pt: LatLng = {
-          lat: Number(e.latlng.lat.toFixed(6)),
-          lng: Number(e.latlng.lng.toFixed(6)),
+          lat: Number(e.lngLat.lat.toFixed(6)),
+          lng: Number(e.lngLat.lng.toFixed(6)),
         }
 
         if (drawMode.value === 'tee') {
@@ -509,7 +573,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="fixed inset-0 h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden">
+  <div class="fixed inset-0 h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden touch-manipulation">
     <!-- Compact Responsive Header -->
     <header class="border-b border-slate-800 bg-slate-900 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-2 shrink-0 z-[1200]">
       <div class="flex items-center gap-2 min-w-0">
@@ -870,6 +934,10 @@ onBeforeUnmount(() => {
       <!-- Full-height Map -->
       <main class="relative flex-1 min-h-0 isolate">
         <div ref="mapContainer" class="w-full h-full" />
+        <canvas
+          ref="overlayCanvas"
+          class="absolute inset-0 w-full h-full pointer-events-none z-[10]"
+        />
 
         <!-- Mobile floating quick draw bar at bottom of map -->
         <div

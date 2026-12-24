@@ -5,3 +5,12 @@
     @apply bg-slate-950 text-slate-100 antialiased selection:bg-emerald-500/30;
   }
 }
+
+/* Prevent iOS Safari auto-zoom when focusing inputs (< 16px triggers viewport zoom) */
+@media (max-width: 768px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
