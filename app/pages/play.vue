@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import 'leaflet/dist/leaflet.css'
+import 'maplibre-gl/dist/maplibre-gl.css'
 import {
   CLUB_LABELS_VI,
   DEFAULT_CLUB_BAG,
@@ -77,17 +77,13 @@ const gpsAccuracyM = ref<number | null>(null)
 const mapBearing = ref(0)
 let gpsWatchId: number | null = null
 
-type RotatableMap = import('leaflet').Map & {
-  setBearing?: (theta: number) => void
-  getBearing?: () => number
-}
-
 const mapContainer = ref<HTMLDivElement | null>(null)
-let L: typeof import('leaflet') | null = null
-let map: RotatableMap | null = null
-let holeLayerGroup: import('leaflet').LayerGroup | null = null
-let dynamicLayerGroup: import('leaflet').LayerGroup | null = null
-let playerMarker: import('leaflet').Marker | null = null
+const overlayCanvas = ref<HTMLCanvasElement | null>(null)
+let maplibregl: typeof import('maplibre-gl') | null = null
+let map: import('maplibre-gl').Map | null = null
+let playerMarker: import('maplibre-gl').Marker | null = null
+let flagMarker: import('maplibre-gl').Marker | null = null
+let targetMarker: import('maplibre-gl').Marker | null = null
 
 const filteredCourses = computed(() => {
   const q = normalizeViSearch(searchQuery.value)
@@ -353,245 +349,373 @@ async function updateCurrentHoleScore(deltaStrokes: number, deltaPutts = 0) {
   }
 }
 
-function createDivIcon(html: string, size: [number, number] = [28, 28]) {
-  if (!L) return undefined
-  return L.divIcon({
-    html,
-    className: 'golf-gps-div-icon',
-    iconSize: size,
-    iconAnchor: [size[0] / 2, size[1] / 2],
-  })
+function createMarkerEl(html: string): HTMLDivElement {
+  const el = document.createElement('div')
+  el.innerHTML = html
+  return el
 }
 
-function setMapRotation(deg: number) {
+function setMapRotation(deg: number, animate = true) {
   const normalized = ((deg % 360) + 360) % 360
   mapBearing.value = Math.round(normalized)
-  map?.setBearing?.(normalized)
+  if (!map) return
+  if (animate) {
+    map.easeTo({ bearing: normalized, duration: 250 })
+  } else {
+    map.setBearing(normalized)
+  }
 }
 
 function rotateMapBy(deltaDeg: number) {
-  const current = map?.getBearing?.() ?? mapBearing.value
-  setMapRotation(current + deltaDeg)
+  const current = map?.getBearing() ?? mapBearing.value
+  setMapRotation(current + deltaDeg, true)
+}
+
+function getHoleBearing(): number {
+  const h = currentHole.value
+  if (!h?.teePoint || !h?.greenCenter) return 0
+  return computeBearingDegrees(h.teePoint, h.greenCenter)
 }
 
 function alignMapToHole() {
-  const h = currentHole.value
-  if (!h?.teePoint || !h?.greenCenter) {
-    setMapRotation(0)
-    return
-  }
-  const holeBearing = computeBearingDegrees(h.teePoint, h.greenCenter)
-  // Rotate counter-clockwise by holeBearing so Green points straight UP (12 o'clock)
-  setMapRotation(-holeBearing)
+  setMapRotation(getHoleBearing(), true)
 }
 
 function resetNorth() {
-  setMapRotation(0)
+  map?.easeTo({ bearing: 0, pitch: 0, duration: 300 })
+  mapBearing.value = 0
+}
+
+/**
+ * Draws the Green polygon, Tee->Green dashed line, Tee dot, Front/Back dots,
+ * Shot line, and 2-leg Target layup lines on a HiDPI 2D canvas synced 1:1
+ * with MapLibre's 60fps WebGL render loop (zero lag, zero worker issues).
+ */
+function drawCanvasOverlay() {
+  const canvas = overlayCanvas.value
+  if (!canvas || !map) return
+
+  const rect = canvas.getBoundingClientRect()
+  const dpr = window.devicePixelRatio || 1
+  const targetW = Math.round(rect.width * dpr)
+  const targetH = Math.round(rect.height * dpr)
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW
+    canvas.height = targetH
+  }
+
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, rect.width, rect.height)
+
+  const proj = (pt: LatLng) => map!.project([pt.lng, pt.lat])
+  const h = currentHole.value
+
+  // 1. Green polygon
+  if (h?.greenPolygon && h.greenPolygon.length >= 3) {
+    ctx.beginPath()
+    h.greenPolygon.forEach((pt, idx) => {
+      const p = proj(pt)
+      if (idx === 0) ctx.moveTo(p.x, p.y)
+      else ctx.lineTo(p.x, p.y)
+    })
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.42)'
+    ctx.fill()
+    ctx.lineWidth = 2.5
+    ctx.strokeStyle = '#34d399'
+    ctx.setLineDash([])
+    ctx.stroke()
+  }
+
+  // 2. Hole play line (white dashed Tee -> Green)
+  const linePts =
+    h?.holeLine && h.holeLine.length >= 2
+      ? h.holeLine
+      : h?.teePoint && h?.greenCenter
+        ? [h.teePoint, h.greenCenter]
+        : []
+  if (linePts.length >= 2) {
+    ctx.beginPath()
+    linePts.forEach((pt, idx) => {
+      const p = proj(pt)
+      if (idx === 0) ctx.moveTo(p.x, p.y)
+      else ctx.lineTo(p.x, p.y)
+    })
+    ctx.lineWidth = 2.2
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+    ctx.setLineDash([7, 7])
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+
+  // 3. Tee dot (blue with white border)
+  if (h?.teePoint) {
+    const p = proj(h.teePoint)
+    ctx.beginPath()
+    ctx.arc(p.x, p.y, 6, 0, Math.PI * 2)
+    ctx.fillStyle = '#3b82f6'
+    ctx.fill()
+    ctx.lineWidth = 2
+    ctx.strokeStyle = '#ffffff'
+    ctx.stroke()
+  }
+
+  // 4. Front (sky blue) & Back (amber) dots on green boundary
+  const gd = greenDistances.value
+  if (gd && h?.greenPolygon && h.greenPolygon.length >= 3) {
+    for (const dot of [
+      { pt: gd.frontPoint, color: '#38bdf8' },
+      { pt: gd.backPoint, color: '#f59e0b' },
+    ]) {
+      const p = proj(dot.pt)
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2)
+      ctx.fillStyle = dot.color
+      ctx.fill()
+      ctx.lineWidth = 1.8
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
+    }
+  }
+
+  // 5. Shot tracking line (purple solid)
+  if (shotStartPos.value && playerPos.value) {
+    const a = proj(shotStartPos.value)
+    const b = proj(playerPos.value)
+    ctx.beginPath()
+    ctx.moveTo(a.x, a.y)
+    ctx.lineTo(b.x, b.y)
+    ctx.lineWidth = 3.5
+    ctx.strokeStyle = '#c084fc'
+    ctx.setLineDash([])
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.arc(a.x, a.y, 5.5, 0, Math.PI * 2)
+    ctx.fillStyle = '#a855f7'
+    ctx.fill()
+    ctx.lineWidth = 2
+    ctx.strokeStyle = '#ffffff'
+    ctx.stroke()
+  }
+
+  // 6. Target layup 2-leg lines (yellow solid + yellow dashed)
+  if (targetPos.value && playerPos.value && h?.greenCenter) {
+    const pPlayer = proj(playerPos.value)
+    const pTarget = proj(targetPos.value)
+    const pGreen = proj(h.greenCenter)
+
+    // Leg 1: Player -> Target (solid bright yellow)
+    ctx.beginPath()
+    ctx.moveTo(pPlayer.x, pPlayer.y)
+    ctx.lineTo(pTarget.x, pTarget.y)
+    ctx.lineWidth = 3
+    ctx.strokeStyle = '#facc15'
+    ctx.setLineDash([])
+    ctx.stroke()
+
+    // Leg 2: Target -> Green Center (dashed yellow)
+    ctx.beginPath()
+    ctx.moveTo(pTarget.x, pTarget.y)
+    ctx.lineTo(pGreen.x, pGreen.y)
+    ctx.lineWidth = 2.5
+    ctx.strokeStyle = '#fde047'
+    ctx.setLineDash([6, 6])
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
 }
 
 async function initMap() {
   if (!mapContainer.value) return
-  if (!L) {
-    const leafletMod = await import('leaflet')
-    L = (leafletMod.default ?? leafletMod) as typeof import('leaflet')
-    ;(globalThis as Record<string, unknown>).L = L
-    await import('leaflet-rotate')
+  if (!maplibregl) {
+    const mod = await import('maplibre-gl')
+    maplibregl = (mod.default ?? mod) as typeof import('maplibre-gl')
   }
 
   if (map) {
     map.remove()
     map = null
     playerMarker = null
+    flagMarker = null
+    targetMarker = null
   }
 
   const startPt = currentHole.value?.teePoint ?? { lat: 10.86, lng: 106.9 }
-  map = L.map(mapContainer.value, {
-    center: [startPt.lat, startPt.lng],
-    zoom: 17,
-    zoomControl: false,
-    // Keep markers, green polygon, and lines locked 1:1 with satellite tiles during zoom (zero lag)
-    zoomAnimation: false,
-    markerZoomAnimation: false,
-    fadeAnimation: false,
-    zoomSnap: 0.25,
-    wheelDebounceTime: 10,
-    // leaflet-rotate options (2-finger touch rotate on mobile + Shift-drag on desktop)
-    rotate: true,
-    touchRotate: true,
-    shiftKeyRotate: true,
-    rotateControl: false,
-    bearing: 0,
-  } as import('leaflet').MapOptions) as RotatableMap
+  const initialBearing = getHoleBearing()
+  mapBearing.value = Math.round(((initialBearing % 360) + 360) % 360)
 
-  map.on('rotate', () => {
-    const b = map?.getBearing?.()
-    if (typeof b === 'number') {
-      mapBearing.value = Math.round(((b % 360) + 360) % 360)
-    }
+  map = new maplibregl.Map({
+    container: mapContainer.value,
+    center: [startPt.lng, startPt.lat],
+    zoom: 16.5,
+    maxZoom: 20,
+    bearing: initialBearing,
+    pitch: 0,
+    attributionControl: false,
+    touchZoomRotate: true,
+    dragRotate: true,
+    style: {
+      version: 8,
+      sources: {
+        esriSat: {
+          type: 'raster',
+          tiles: [
+            'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          ],
+          tileSize: 256,
+          maxzoom: 17,
+          attribution: '© Esri & © OSM',
+        },
+      },
+      layers: [
+        {
+          id: 'esri-sat-layer',
+          type: 'raster',
+          source: 'esriSat',
+          minzoom: 0,
+          maxzoom: 22,
+        },
+      ],
+    },
   })
 
-  L.tileLayer(
-    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    {
-      maxNativeZoom: 17,
-      maxZoom: 20,
-      attribution: '© Esri & © OSM',
-    },
-  ).addTo(map)
+  map.on('rotate', () => {
+    if (!map) return
+    const b = map.getBearing()
+    mapBearing.value = Math.round(((b % 360) + 360) % 360)
+  })
 
-  holeLayerGroup = L.layerGroup().addTo(map)
-  dynamicLayerGroup = L.layerGroup().addTo(map)
+  // Redraw vector overlay synchronously on every 60fps WebGL render frame
+  map.on('render', drawCanvasOverlay)
+  map.on('resize', drawCanvasOverlay)
 
-  map.on('click', (e: import('leaflet').LeafletMouseEvent) => {
-    targetPos.value = { lat: e.latlng.lat, lng: e.latlng.lng }
+  map.on('click', (e) => {
+    targetPos.value = { lat: e.lngLat.lat, lng: e.lngLat.lng }
   })
 
   renderHoleOnMap(true)
-  alignMapToHole()
   renderDynamicOverlays()
-
-  // Ensure Leaflet recalculates container size on mobile viewports before fitting bounds
-  requestAnimationFrame(() => {
-    map?.invalidateSize()
-    renderHoleOnMap(true)
-    alignMapToHole()
-  })
 }
 
 function renderHoleOnMap(fitView = true) {
-  if (!L || !map || !holeLayerGroup || !currentHole.value) return
-  holeLayerGroup.clearLayers()
+  if (!map || !maplibregl || !currentHole.value) return
   const h = currentHole.value
 
-  if (h.holeLine && h.holeLine.length >= 2) {
-    L.polyline(
-      h.holeLine.map((p) => [p.lat, p.lng] as [number, number]),
-      { color: '#fff', weight: 2, opacity: 0.65, dashArray: '6, 8' },
-    ).addTo(holeLayerGroup)
-  }
-
-  if (h.teePoint) {
-    L.circleMarker([h.teePoint.lat, h.teePoint.lng], {
-      radius: 5,
-      color: '#fff',
-      weight: 2,
-      fillColor: '#3b82f6',
-      fillOpacity: 1,
-    }).addTo(holeLayerGroup)
-  }
-
-  if (h.greenPolygon && h.greenPolygon.length >= 3) {
-    L.polygon(
-      h.greenPolygon.map((p) => [p.lat, p.lng] as [number, number]),
-      { color: '#34d399', weight: 2, fillColor: '#10b981', fillOpacity: 0.35 },
-    ).addTo(holeLayerGroup)
-  }
-
+  // Flag HTML marker
   if (h.greenCenter) {
-    L.marker([h.greenCenter.lat, h.greenCenter.lng], {
-      interactive: false,
-      icon: createDivIcon(
-        `<div style="width:22px;height:22px;border-radius:9999px;background:#ef4444;border:2px solid #fff;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:11px;box-shadow:0 2px 6px rgba(0,0,0,.5)">⚑</div>`,
-        [22, 22],
-      ),
-    }).addTo(holeLayerGroup)
+    if (!flagMarker) {
+      flagMarker = new maplibregl.Marker({
+        element: createMarkerEl(
+          `<div style="width:24px;height:24px;border-radius:9999px;background:#ef4444;border:2px solid #fff;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:11px;box-shadow:0 2px 6px rgba(0,0,0,.55);pointer-events:none">⚑</div>`,
+        ),
+        anchor: 'center',
+      })
+        .setLngLat([h.greenCenter.lng, h.greenCenter.lat])
+        .addTo(map)
+    } else {
+      flagMarker.setLngLat([h.greenCenter.lng, h.greenCenter.lat])
+    }
+  } else if (flagMarker) {
+    flagMarker.remove()
+    flagMarker = null
   }
 
   if (fitView) {
-    const pts: [number, number][] = []
-    if (h.teePoint) pts.push([h.teePoint.lat, h.teePoint.lng])
-    if (h.greenCenter) pts.push([h.greenCenter.lat, h.greenCenter.lng])
-    if (h.greenPolygon) {
-      for (const p of h.greenPolygon) pts.push([p.lat, p.lng])
+    const bounds = new maplibregl.LngLatBounds()
+    let hasPts = false
+    if (h.teePoint) {
+      bounds.extend([h.teePoint.lng, h.teePoint.lat])
+      hasPts = true
     }
-    if (pts.length > 0) {
-      map.fitBounds(L.latLngBounds(pts), { padding: [56, 56], maxZoom: 18 })
+    if (h.greenCenter) {
+      bounds.extend([h.greenCenter.lng, h.greenCenter.lat])
+      hasPts = true
+    }
+    if (h.greenPolygon) {
+      for (const p of h.greenPolygon) {
+        bounds.extend([p.lng, p.lat])
+        hasPts = true
+      }
+    }
+    if (hasPts) {
+      const holeBearing = getHoleBearing()
+      mapBearing.value = Math.round(((holeBearing % 360) + 360) % 360)
+      try {
+        map.fitBounds(bounds, {
+          padding: { top: 56, bottom: 56, left: 100, right: 48 },
+          maxZoom: 18,
+          bearing: holeBearing,
+          duration: 350,
+        })
+      } catch {
+        // Fallback if container size is not yet finalized on mobile
+        if (h.teePoint) {
+          map.jumpTo({ center: [h.teePoint.lng, h.teePoint.lat], zoom: 16.5, bearing: holeBearing })
+        }
+      }
     }
   }
+
+  drawCanvasOverlay()
+  requestAnimationFrame(drawCanvasOverlay)
 }
 
 function renderDynamicOverlays() {
-  if (!L || !map || !dynamicLayerGroup || !playerPos.value) return
-  dynamicLayerGroup.clearLayers()
+  if (!map || !maplibregl || !playerPos.value) return
 
+  // Draggable YOU marker
   if (!playerMarker) {
-    playerMarker = L.marker([playerPos.value.lat, playerPos.value.lng], {
+    const el = createMarkerEl(
+      `<div style="width:32px;height:32px;border-radius:9999px;background:#0ea5e9;border:3px solid #fff;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:10px;box-shadow:0 3px 10px rgba(0,0,0,.6);cursor:grab">YOU</div>`,
+    )
+    playerMarker = new maplibregl.Marker({
+      element: el,
       draggable: true,
-      zIndexOffset: 1000,
-      icon: createDivIcon(
-        `<div style="width:30px;height:30px;border-radius:9999px;background:#0ea5e9;border:3px solid #fff;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:10px;box-shadow:0 3px 10px rgba(0,0,0,.6)">YOU</div>`,
-        [30, 30],
-      ),
-    }).addTo(map)
+      anchor: 'center',
+    })
+      .setLngLat([playerPos.value.lng, playerPos.value.lat])
+      .addTo(map)
 
     playerMarker.on('drag', () => {
       if (!playerMarker) return
-      const ll = playerMarker.getLatLng()
+      const ll = playerMarker.getLngLat()
       playerPos.value = { lat: ll.lat, lng: ll.lng }
     })
   } else {
-    playerMarker.setLatLng([playerPos.value.lat, playerPos.value.lng])
+    playerMarker.setLngLat([playerPos.value.lng, playerPos.value.lat])
   }
 
-  const gd = greenDistances.value
-  if (gd && currentHole.value?.greenPolygon && currentHole.value.greenPolygon.length >= 3) {
-    L.circleMarker([gd.frontPoint.lat, gd.frontPoint.lng], {
-      radius: 4.5,
-      color: '#fff',
-      weight: 1.5,
-      fillColor: '#38bdf8',
-      fillOpacity: 1,
-    }).addTo(dynamicLayerGroup)
-
-    L.circleMarker([gd.backPoint.lat, gd.backPoint.lng], {
-      radius: 4.5,
-      color: '#fff',
-      weight: 1.5,
-      fillColor: '#f59e0b',
-      fillOpacity: 1,
-    }).addTo(dynamicLayerGroup)
-  }
-
-  if (shotStartPos.value) {
-    L.polyline(
-      [
-        [shotStartPos.value.lat, shotStartPos.value.lng],
-        [playerPos.value.lat, playerPos.value.lng],
-      ],
-      { color: '#c084fc', weight: 3 },
-    ).addTo(dynamicLayerGroup)
-  }
-
+  // Target layup floating badge marker
   if (targetPos.value && currentHole.value?.greenCenter && targetMetrics.value) {
-    L.polyline(
-      [
-        [playerPos.value.lat, playerPos.value.lng],
-        [targetPos.value.lat, targetPos.value.lng],
-      ],
-      { color: '#facc15', weight: 3 },
-    ).addTo(dynamicLayerGroup)
+    const targetHtml = `
+      <div style="display:flex;flex-direction:column;align-items:center;pointer-events:none;transform:translateY(-14px)">
+        <div style="background:rgba(15,23,42,0.92);color:#fde047;border:1px solid rgba(250,204,21,0.6);border-radius:8px;padding:2px 7px;font-size:11px;font-weight:700;white-space:nowrap;margin-bottom:4px;box-shadow:0 2px 8px rgba(0,0,0,.5)">
+          ${targetMetrics.value.toTarget} → ${targetMetrics.value.toGreen} ${unitLabel.value}
+        </div>
+        <div style="width:22px;height:22px;border-radius:9999px;background:#eab308;border:2px solid #fff;display:flex;align-items:center;justify-content:center;color:#0f172a;font-weight:800;font-size:11px;box-shadow:0 2px 6px rgba(0,0,0,.5)">◎</div>
+      </div>`
 
-    L.polyline(
-      [
-        [targetPos.value.lat, targetPos.value.lng],
-        [currentHole.value.greenCenter.lat, currentHole.value.greenCenter.lng],
-      ],
-      { color: '#fde047', weight: 2, dashArray: '5, 6' },
-    ).addTo(dynamicLayerGroup)
-
-    L.marker([targetPos.value.lat, targetPos.value.lng], {
-      icon: createDivIcon(
-        `<div style="width:22px;height:22px;border-radius:9999px;background:#eab308;border:2px solid #fff;display:flex;align-items:center;justify-content:center;color:#0f172a;font-weight:800;font-size:11px">◎</div>`,
-        [22, 22],
-      ),
-    })
-      .bindTooltip(`${targetMetrics.value.toTarget} → ${targetMetrics.value.toGreen} ${unitLabel.value}`, {
-        permanent: true,
-        direction: 'top',
-        offset: [0, -10],
+    if (!targetMarker) {
+      targetMarker = new maplibregl.Marker({
+        element: createMarkerEl(targetHtml),
+        anchor: 'center',
       })
-      .addTo(dynamicLayerGroup)
+        .setLngLat([targetPos.value.lng, targetPos.value.lat])
+        .addTo(map)
+    } else {
+      targetMarker.getElement().innerHTML = targetHtml
+      targetMarker.setLngLat([targetPos.value.lng, targetPos.value.lat])
+    }
+  } else if (targetMarker) {
+    targetMarker.remove()
+    targetMarker = null
   }
+
+  drawCanvasOverlay()
 }
 
 function goHole(idx: number) {
@@ -603,15 +727,7 @@ function goHole(idx: number) {
     playerPos.value = { ...currentHole.value.teePoint }
   }
   renderHoleOnMap(true)
-  alignMapToHole()
   renderDynamicOverlays()
-
-  // Ensure Leaflet recalculates container size on mobile viewports before fitting bounds
-  requestAnimationFrame(() => {
-    map?.invalidateSize()
-    renderHoleOnMap(true)
-    alignMapToHole()
-  })
 }
 
 function toggleRealGps() {
@@ -644,7 +760,7 @@ function toggleRealGps() {
   )
 }
 
-watch([playerPos, targetPos, unit], () => {
+watch([playerPos, targetPos, shotStartPos, unit], () => {
   renderDynamicOverlays()
 })
 
@@ -791,6 +907,10 @@ onBeforeUnmount(() => {
     <!-- Satellite Map + Floating High-Contrast Distance HUD -->
     <div class="relative flex-1 min-h-0 isolate">
       <div ref="mapContainer" class="w-full h-full" />
+      <canvas
+        ref="overlayCanvas"
+        class="absolute inset-0 w-full h-full pointer-events-none z-[10]"
+      />
 
       <!-- Floating Left HUD (Front / Center / Back + Caddie) -->
       <div
@@ -851,39 +971,6 @@ onBeforeUnmount(() => {
           @click="shotStartPos = shotStartPos ? null : playerPos ? { ...playerPos } : null"
         >
           {{ shotStartPos ? `Cú đánh: ${currentShotDist}${unitLabel}` : '📍 Đo cú đánh' }}
-        </button>
-
-        <!-- Map Rotation Controls -->
-        <div class="flex items-center justify-end gap-1">
-          <button
-            class="w-9 h-9 rounded-xl bg-slate-950/85 border border-slate-700 text-slate-200 text-sm font-bold shadow-lg backdrop-blur active:bg-slate-800"
-            title="Xoay trái 30°"
-            @click="rotateMapBy(-30)"
-          >
-            ⟲
-          </button>
-          <button
-            class="w-9 h-9 rounded-xl bg-slate-950/85 border border-slate-700 text-emerald-300 text-xs font-bold shadow-lg backdrop-blur active:bg-slate-800"
-            title="Xoay thẳng hướng cờ (Tee → Green)"
-            @click="alignMapToHole"
-          >
-            ⚑
-          </button>
-          <button
-            class="w-9 h-9 rounded-xl bg-slate-950/85 border border-slate-700 text-slate-200 text-sm font-bold shadow-lg backdrop-blur active:bg-slate-800"
-            title="Xoay phải 30°"
-            @click="rotateMapBy(30)"
-          >
-            ⟳
-          </button>
-        </div>
-
-        <button
-          v-if="mapBearing !== 0"
-          class="px-2.5 py-1.5 rounded-xl bg-slate-950/85 border border-slate-700 text-[11px] font-semibold text-slate-300 shadow-lg backdrop-blur"
-          @click="resetNorth"
-        >
-          🧭 Bắc ({{ mapBearing }}°)
         </button>
 
         <button
@@ -1040,5 +1127,8 @@ onBeforeUnmount(() => {
 .golf-gps-div-icon {
   background: transparent;
   border: none;
+}
+.maplibregl-marker {
+  z-index: 20;
 }
 </style>

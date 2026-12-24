@@ -426,11 +426,6 @@ onMounted(async () => {
         center: [currentHole.value.teePoint.lat, currentHole.value.teePoint.lng],
         zoom: 17,
         zoomControl: true,
-        zoomAnimation: false,
-        markerZoomAnimation: false,
-        fadeAnimation: false,
-        zoomSnap: 0.25,
-        wheelDebounceTime: 10,
       })
 
       satLayer = L.tileLayer(
@@ -438,6 +433,8 @@ onMounted(async () => {
         {
           maxNativeZoom: 17,
           maxZoom: 20,
+          keepBuffer: 4,
+          updateWhenZooming: false,
           attribution: 'Tiles © Esri & © OpenStreetMap contributors',
         },
       ).addTo(map)

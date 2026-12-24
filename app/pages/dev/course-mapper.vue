@@ -376,11 +376,6 @@ onMounted(async () => {
       map = L.map(mapContainer.value, {
         center: first ? [first.centerLat, first.centerLng] : [10.86, 106.9],
         zoom: 16,
-        zoomAnimation: false,
-        markerZoomAnimation: false,
-        fadeAnimation: false,
-        zoomSnap: 0.25,
-        wheelDebounceTime: 10,
       })
 
       L.tileLayer(
@@ -388,6 +383,8 @@ onMounted(async () => {
         {
           maxNativeZoom: 17,
           maxZoom: 20,
+          keepBuffer: 4,
+          updateWhenZooming: false,
           attribution: 'Tiles © Esri & © OpenStreetMap contributors',
         },
       ).addTo(map)
