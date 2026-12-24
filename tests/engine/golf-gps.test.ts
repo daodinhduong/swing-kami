@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_CLUB_BAG,
+  computeBearingDegrees,
   computeGreenDistances,
   formatDistance,
   haversineMeters,
@@ -54,5 +55,13 @@ describe('golf-gps engine', () => {
     expect(suggestClubFromBag(150, customBag).club).toContain('Sắt 8')
     expect(suggestClubFromBag(164, customBag).club).toContain('Sắt 7')
     expect(suggestClubFromBag(10, DEFAULT_CLUB_BAG).club).toContain('Putter')
+  })
+
+  it('computes compass bearing accurately (N=0, E=90, S=180, W=270)', () => {
+    const o = { lat: 10.86, lng: 106.9 }
+    expect(computeBearingDegrees(o, { lat: 10.87, lng: 106.9 })).toBeCloseTo(0, 0)
+    expect(computeBearingDegrees(o, { lat: 10.86, lng: 106.91 })).toBeCloseTo(90, 0)
+    expect(computeBearingDegrees(o, { lat: 10.85, lng: 106.9 })).toBeCloseTo(180, 0)
+    expect(computeBearingDegrees(o, { lat: 10.86, lng: 106.89 })).toBeCloseTo(270, 0)
   })
 })

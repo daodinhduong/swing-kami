@@ -348,7 +348,7 @@ function startRealGps() {
   )
 }
 
-function stopRealGps() {
+function stopRealGps(resetPos = true) {
   if (gpsWatchId !== null && 'geolocation' in navigator) {
     navigator.geolocation.clearWatch(gpsWatchId)
     gpsWatchId = null
@@ -356,6 +356,13 @@ function stopRealGps() {
   gpsActive.value = false
   gpsStatus.value = null
   gpsAccuracyM.value = null
+  if (resetPos && currentHole.value?.teePoint) {
+    playerPos.value = { ...currentHole.value.teePoint }
+    targetPos.value = null
+    shotStartPos.value = null
+    renderHoleOnMap(true)
+    renderDynamicOverlays()
+  }
 }
 
 function toggleMapLayer() {

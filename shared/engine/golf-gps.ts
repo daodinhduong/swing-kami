@@ -47,6 +47,20 @@ export function metersToYards(meters: number): number {
   return meters * METERS_TO_YARDS
 }
 
+/**
+ * Compute initial compass bearing (0..360 deg, 0=North, 90=East) from point A to point B.
+ */
+export function computeBearingDegrees(from: LatLng, to: LatLng): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180
+  const toDeg = (rad: number) => (rad * 180) / Math.PI
+  const lat1 = toRad(from.lat)
+  const lat2 = toRad(to.lat)
+  const dLng = toRad(to.lng - from.lng)
+  const y = Math.sin(dLng) * Math.cos(lat2)
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng)
+  return (toDeg(Math.atan2(y, x)) + 360) % 360
+}
+
 export function formatDistance(meters: number, unit: 'yards' | 'meters'): number {
   return Math.round(unit === 'yards' ? metersToYards(meters) : meters)
 }

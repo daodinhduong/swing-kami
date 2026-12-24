@@ -3,6 +3,7 @@ import 'leaflet/dist/leaflet.css'
 import {
   CLUB_LABELS_VI,
   DEFAULT_CLUB_BAG,
+  computeBearingDegrees,
   computeGreenDistances,
   formatDistance,
   haversineMeters,
@@ -73,11 +74,17 @@ const targetPos = ref<LatLng | null>(null)
 const shotStartPos = ref<LatLng | null>(null)
 const gpsActive = ref(false)
 const gpsAccuracyM = ref<number | null>(null)
+const mapBearing = ref(0)
 let gpsWatchId: number | null = null
+
+type RotatableMap = import('leaflet').Map & {
+  setBearing?: (theta: number) => void
+  getBearing?: () => number
+}
 
 const mapContainer = ref<HTMLDivElement | null>(null)
 let L: typeof import('leaflet') | null = null
-let map: import('leaflet').Map | null = null
+let map: RotatableMap | null = null
 let holeLayerGroup: import('leaflet').LayerGroup | null = null
 let dynamicLayerGroup: import('leaflet').LayerGroup | null = null
 let playerMarker: import('leaflet').Marker | null = null
@@ -356,9 +363,40 @@ function createDivIcon(html: string, size: [number, number] = [28, 28]) {
   })
 }
 
+function setMapRotation(deg: number) {
+  const normalized = ((deg % 360) + 360) % 360
+  mapBearing.value = Math.round(normalized)
+  map?.setBearing?.(normalized)
+}
+
+function rotateMapBy(deltaDeg: number) {
+  const current = map?.getBearing?.() ?? mapBearing.value
+  setMapRotation(current + deltaDeg)
+}
+
+function alignMapToHole() {
+  const h = currentHole.value
+  if (!h?.teePoint || !h?.greenCenter) {
+    setMapRotation(0)
+    return
+  }
+  const holeBearing = computeBearingDegrees(h.teePoint, h.greenCenter)
+  // Rotate counter-clockwise by holeBearing so Green points straight UP (12 o'clock)
+  setMapRotation(-holeBearing)
+}
+
+function resetNorth() {
+  setMapRotation(0)
+}
+
 async function initMap() {
   if (!mapContainer.value) return
-  if (!L) L = await import('leaflet')
+  if (!L) {
+    const leafletMod = await import('leaflet')
+    L = (leafletMod.default ?? leafletMod) as typeof import('leaflet')
+    ;(globalThis as Record<string, unknown>).L = L
+    await import('leaflet-rotate')
+  }
 
   if (map) {
     map.remove()
@@ -371,6 +409,19 @@ async function initMap() {
     center: [startPt.lat, startPt.lng],
     zoom: 17,
     zoomControl: false,
+    // leaflet-rotate options (2-finger touch rotate on mobile + Shift-drag on desktop)
+    rotate: true,
+    touchRotate: true,
+    shiftKeyRotate: true,
+    rotateControl: false,
+    bearing: 0,
+  } as import('leaflet').MapOptions) as RotatableMap
+
+  map.on('rotate', () => {
+    const b = map?.getBearing?.()
+    if (typeof b === 'number') {
+      mapBearing.value = Math.round(((b % 360) + 360) % 360)
+    }
   })
 
   L.tileLayer(
@@ -390,12 +441,14 @@ async function initMap() {
   })
 
   renderHoleOnMap(true)
+  alignMapToHole()
   renderDynamicOverlays()
 
   // Ensure Leaflet recalculates container size on mobile viewports before fitting bounds
   requestAnimationFrame(() => {
     map?.invalidateSize()
     renderHoleOnMap(true)
+    alignMapToHole()
   })
 }
 
@@ -544,12 +597,14 @@ function goHole(idx: number) {
     playerPos.value = { ...currentHole.value.teePoint }
   }
   renderHoleOnMap(true)
+  alignMapToHole()
   renderDynamicOverlays()
 
   // Ensure Leaflet recalculates container size on mobile viewports before fitting bounds
   requestAnimationFrame(() => {
     map?.invalidateSize()
     renderHoleOnMap(true)
+    alignMapToHole()
   })
 }
 
@@ -559,6 +614,13 @@ function toggleRealGps() {
     gpsWatchId = null
     gpsActive.value = false
     gpsAccuracyM.value = null
+    shotStartPos.value = null
+    targetPos.value = null
+    if (currentHole.value?.teePoint) {
+      playerPos.value = { ...currentHole.value.teePoint }
+    }
+    renderHoleOnMap(true)
+    renderDynamicOverlays()
     return
   }
   if (!('geolocation' in navigator)) return
@@ -783,6 +845,39 @@ onBeforeUnmount(() => {
           @click="shotStartPos = shotStartPos ? null : playerPos ? { ...playerPos } : null"
         >
           {{ shotStartPos ? `Cú đánh: ${currentShotDist}${unitLabel}` : '📍 Đo cú đánh' }}
+        </button>
+
+        <!-- Map Rotation Controls -->
+        <div class="flex items-center justify-end gap-1">
+          <button
+            class="w-9 h-9 rounded-xl bg-slate-950/85 border border-slate-700 text-slate-200 text-sm font-bold shadow-lg backdrop-blur active:bg-slate-800"
+            title="Xoay trái 30°"
+            @click="rotateMapBy(-30)"
+          >
+            ⟲
+          </button>
+          <button
+            class="w-9 h-9 rounded-xl bg-slate-950/85 border border-slate-700 text-emerald-300 text-xs font-bold shadow-lg backdrop-blur active:bg-slate-800"
+            title="Xoay thẳng hướng cờ (Tee → Green)"
+            @click="alignMapToHole"
+          >
+            ⚑
+          </button>
+          <button
+            class="w-9 h-9 rounded-xl bg-slate-950/85 border border-slate-700 text-slate-200 text-sm font-bold shadow-lg backdrop-blur active:bg-slate-800"
+            title="Xoay phải 30°"
+            @click="rotateMapBy(30)"
+          >
+            ⟳
+          </button>
+        </div>
+
+        <button
+          v-if="mapBearing !== 0"
+          class="px-2.5 py-1.5 rounded-xl bg-slate-950/85 border border-slate-700 text-[11px] font-semibold text-slate-300 shadow-lg backdrop-blur"
+          @click="resetNorth"
+        >
+          🧭 Bắc ({{ mapBearing }}°)
         </button>
 
         <button
