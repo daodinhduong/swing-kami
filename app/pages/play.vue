@@ -40,18 +40,51 @@ interface HoleScore {
   putts: number
 }
 
+interface PastRoundSummary {
+  id: string
+  courseId: string
+  courseName: string
+  status: string
+  totalStrokes: number
+  totalPar: number
+  startedAt: string
+  completedAt: string | null
+}
+
+interface PastRoundDetail {
+  round: {
+    id: string
+    status: string
+    totalStrokes: number
+    totalPar: number
+    startedAt: string
+  }
+  course: { name: string } | null
+  scores: Array<{
+    holeNumber: number
+    par: number | null
+    strokes: number
+    putts: number | null
+  }>
+}
+
 const { user } = useAuth()
 
-// View state: 'select' (pick course) | 'play' (active round GPS)
+// View state: 'select' (pick course / round history) | 'play' (active round GPS)
 const mode = ref<'select' | 'play'>('select')
+const selectTab = ref<'courses' | 'history'>('courses')
 const activeDrawer = ref<'none' | 'scorecard'>('none')
 
-// Course list
+// Course list & round history
 const courses = ref<CourseSummary[]>([])
 const loadingCourses = ref(true)
 const searchQuery = ref('')
 const locatingNearby = ref(false)
 const nearbyMsg = ref<string | null>(null)
+const pastRounds = ref<PastRoundSummary[]>([])
+const loadingRounds = ref(false)
+const selectedRoundDetail = ref<PastRoundDetail | null>(null)
+const finishingRound = ref(false)
 
 // Active round state
 const selectedCourse = ref<CourseSummary | null>(null)
@@ -142,10 +175,73 @@ const roundTotals = computed(() => {
   const entries = Object.values(scoresByHole.value)
   const strokes = entries.reduce((s, e) => s + e.strokes, 0)
   const par = entries.reduce((s, e) => s + (e.par ?? 0), 0)
+  const putts = entries.reduce((s, e) => s + (e.putts ?? 0), 0)
   const diff = strokes - par
   const diffStr = entries.length === 0 ? 'E' : diff === 0 ? 'E' : diff > 0 ? `+${diff}` : `${diff}`
-  return { holesPlayed: entries.length, strokes, par, diffStr }
+  return { holesPlayed: entries.length, strokes, par, putts, diffStr }
 })
+
+function formatHoleDiff(strokes: number, par: number | null): string {
+  const d = strokes - (par ?? 4)
+  return d === 0 ? 'E' : d > 0 ? `+${d}` : `${d}`
+}
+
+async function loadPastRounds() {
+  if (!user.value) {
+    pastRounds.value = []
+    return
+  }
+  loadingRounds.value = true
+  try {
+    const res = await fetch('/api/golf/rounds')
+    if (res.ok) {
+      const data = (await res.json()) as { rounds: PastRoundSummary[] }
+      pastRounds.value = data.rounds
+    }
+  } finally {
+    loadingRounds.value = false
+  }
+}
+
+async function openRoundDetail(id: string) {
+  try {
+    const res = await fetch(`/api/golf/rounds/${id}`)
+    if (res.ok) {
+      selectedRoundDetail.value = (await res.json()) as PastRoundDetail
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function finishCurrentRound() {
+  if (!selectedCourse.value) return
+  finishingRound.value = true
+  try {
+    if (user.value && roundId.value && currentHole.value) {
+      const cur = currentHoleScore.value
+      await fetch(`/api/golf/rounds/${roundId.value}/score`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          holeNumber: currentHole.value.holeNumber,
+          holeId: currentHole.value.id,
+          par: currentHole.value.par,
+          strokes: cur.strokes,
+          putts: cur.putts,
+          finishRound: true,
+        }),
+      })
+    }
+    localStorage.removeItem(`swingkami_round_${selectedCourse.value.id}`)
+    activeDrawer.value = 'none'
+    mode.value = 'select'
+    selectTab.value = 'history'
+    await loadPastRounds()
+  } finally {
+    finishingRound.value = false
+  }
+}
 
 function saveOfflineState() {
   if (!selectedCourse.value) return
@@ -749,7 +845,7 @@ watch([playerPos, targetPos, shotStartPos, unit], () => {
 })
 
 onMounted(async () => {
-  await loadCourses()
+  await Promise.all([loadCourses(), loadPastRounds()])
 
   // Automatically sort nearest courses to the top if browser GPS is available
   if ('geolocation' in navigator) {
@@ -783,7 +879,7 @@ onBeforeUnmount(() => {
       <div class="flex items-center justify-between gap-2">
         <div>
           <h1 class="text-xl font-extrabold text-white">Golf GPS trên sân</h1>
-          <p class="text-xs text-slate-400">Chọn sân để bắt đầu đo khoảng cách &amp; ghi điểm Scorecard</p>
+          <p class="text-xs text-slate-400">Chọn sân để đo khoảng cách &amp; xem lại bảng điểm các vòng</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <NuxtLink
@@ -793,6 +889,7 @@ onBeforeUnmount(() => {
             🗺️ Vẽ sân
           </NuxtLink>
           <button
+            v-if="selectTab === 'courses'"
             :disabled="locatingNearby"
             class="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-bold hover:bg-emerald-500/25 transition"
             @click="findNearbyCourses"
@@ -802,42 +899,154 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <p v-if="nearbyMsg" class="text-xs text-emerald-300">{{ nearbyMsg }}</p>
-
-      <input
-        v-model="searchQuery"
-        type="text"
-        placeholder="Tìm tên sân golf (VD: Long Thành, Thủ Đức, BRG...)"
-        class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-emerald-400"
-      >
-
-      <div v-if="loadingCourses" class="text-center py-10 text-sm text-slate-400">
-        Đang tải danh sách sân golf Việt Nam...
-      </div>
-
-      <div v-else class="space-y-2.5">
+      <!-- Tabs: Courses vs Round History -->
+      <div class="grid grid-cols-2 gap-2 bg-slate-900 p-1 rounded-xl border border-slate-800">
         <button
-          v-for="c in filteredCourses"
-          :key="c.id"
-          class="w-full text-left bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 hover:border-emerald-500/50 rounded-2xl p-4 flex items-center justify-between gap-3 transition"
-          @click="startCourse(c)"
+          class="py-2 rounded-lg text-xs font-bold transition"
+          :class="selectTab === 'courses' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:text-white'"
+          @click="selectTab = 'courses'; selectedRoundDetail = null"
         >
-          <div class="min-w-0">
-            <div class="font-bold text-white text-sm truncate">{{ c.name }}</div>
-            <div class="text-xs text-slate-400 mt-1 flex items-center gap-2">
-              <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">
-                {{ c.holesCount }} hố
-              </span>
-              <span v-if="c.distanceKm !== null" class="text-sky-300 font-semibold">
-                Cách {{ c.distanceKm }} km
-              </span>
-            </div>
-          </div>
-          <span class="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs shrink-0">
-            Chơi →
-          </span>
+          ⛳ Chọn sân ({{ filteredCourses.length }})
+        </button>
+        <button
+          class="py-2 rounded-lg text-xs font-bold transition"
+          :class="selectTab === 'history' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:text-white'"
+          @click="selectTab = 'history'; loadPastRounds()"
+        >
+          📋 Lịch sử vòng ({{ pastRounds.length }})
         </button>
       </div>
+
+      <template v-if="selectTab === 'courses'">
+        <p v-if="nearbyMsg" class="text-xs text-emerald-300">{{ nearbyMsg }}</p>
+
+        <input
+          v-model="searchQuery"
+          type="text"
+          placeholder="Tìm tên sân golf (VD: Long Thành, Thủ Đức, BRG...)"
+          class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-emerald-400"
+        >
+
+        <div v-if="loadingCourses" class="text-center py-10 text-sm text-slate-400">
+          Đang tải danh sách sân golf Việt Nam...
+        </div>
+
+        <div v-else class="space-y-2.5">
+          <button
+            v-for="c in filteredCourses"
+            :key="c.id"
+            class="w-full text-left bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 hover:border-emerald-500/50 rounded-2xl p-4 flex items-center justify-between gap-3 transition"
+            @click="startCourse(c)"
+          >
+            <div class="min-w-0">
+              <div class="font-bold text-white text-sm truncate">{{ c.name }}</div>
+              <div class="text-xs text-slate-400 mt-1 flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">
+                  {{ c.holesCount }} hố
+                </span>
+                <span v-if="c.distanceKm !== null" class="text-sky-300 font-semibold">
+                  Cách {{ c.distanceKm }} km
+                </span>
+              </div>
+            </div>
+            <span class="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs shrink-0">
+              Chơi →
+            </span>
+          </button>
+        </div>
+      </template>
+
+      <!-- TAB: ROUND HISTORY -->
+      <template v-else>
+        <div v-if="!user" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
+          <p class="text-sm text-slate-300">Đăng nhập để lưu và xem lại bảng điểm (gậy &amp; số lần gạt Putts) của từng vòng chơi.</p>
+          <NuxtLink
+            to="/login"
+            class="inline-block px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold"
+          >
+            Đăng nhập ngay
+          </NuxtLink>
+        </div>
+
+        <div v-else-if="selectedRoundDetail" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-extrabold text-white">{{ selectedRoundDetail.course?.name }}</h2>
+              <p class="text-xs text-slate-400">
+                {{ new Date(selectedRoundDetail.round.startedAt).toLocaleDateString('vi-VN') }} ·
+                Tổng: <strong class="text-emerald-300">{{ selectedRoundDetail.round.totalStrokes }} gậy</strong>
+                ({{ formatHoleDiff(selectedRoundDetail.round.totalStrokes, selectedRoundDetail.round.totalPar) }}) ·
+                Putts: <strong class="text-sky-300">{{ selectedRoundDetail.scores.reduce((s, x) => s + (x.putts ?? 0), 0) }}</strong>
+              </p>
+            </div>
+            <button
+              class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-semibold text-slate-200"
+              @click="selectedRoundDetail = null"
+            >
+              ← Quay lại
+            </button>
+          </div>
+
+          <div class="grid grid-cols-6 gap-1.5 text-center">
+            <div
+              v-for="s in selectedRoundDetail.scores"
+              :key="s.holeNumber"
+              class="rounded-xl bg-slate-950 border border-slate-800 py-2 px-1"
+            >
+              <div class="text-[10px] text-slate-400">H{{ s.holeNumber }} · P{{ s.par ?? 4 }}</div>
+              <div
+                class="text-sm font-black mt-0.5"
+                :class="
+                  s.strokes < (s.par ?? 4)
+                    ? 'text-emerald-300'
+                    : s.strokes > (s.par ?? 4)
+                      ? 'text-amber-300'
+                      : 'text-white'
+                "
+              >
+                {{ formatHoleDiff(s.strokes, s.par) }}
+              </div>
+              <div class="text-[10px] text-slate-400">{{ s.strokes }}g · {{ s.putts ?? 0 }}p</div>
+            </div>
+          </div>
+        </div>
+
+        <div v-else-if="loadingRounds" class="text-center py-10 text-sm text-slate-400">
+          Đang tải lịch sử vòng chơi...
+        </div>
+
+        <div v-else-if="pastRounds.length === 0" class="text-center py-10 text-sm text-slate-400">
+          Chưa có vòng chơi nào được lưu. Hãy chọn sân và ghi điểm nhé!
+        </div>
+
+        <div v-else class="space-y-2.5">
+          <button
+            v-for="r in pastRounds"
+            :key="r.id"
+            class="w-full text-left bg-slate-900/90 hover:bg-slate-800 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3 transition"
+            @click="openRoundDetail(r.id)"
+          >
+            <div class="min-w-0">
+              <div class="font-bold text-white text-sm truncate">{{ r.courseName }}</div>
+              <div class="text-xs text-slate-400 mt-1 flex items-center gap-2">
+                <span>{{ new Date(r.startedAt).toLocaleDateString('vi-VN') }}</span>
+                <span
+                  class="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                  :class="r.status === 'completed' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'"
+                >
+                  {{ r.status === 'completed' ? 'Hoàn thành' : 'Đang chơi' }}
+                </span>
+              </div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-base font-black text-emerald-300">
+                {{ r.totalStrokes > 0 ? formatHoleDiff(r.totalStrokes, r.totalPar) : '—' }}
+              </div>
+              <div class="text-[11px] text-slate-400">{{ r.totalStrokes }} gậy</div>
+            </div>
+          </button>
+        </div>
+      </template>
     </main>
   </div>
 
@@ -987,7 +1196,8 @@ onBeforeUnmount(() => {
               Ghi điểm Hố {{ currentHole?.holeNumber }} (Par {{ currentHole?.par ?? 4 }})
             </div>
             <div class="text-xs text-slate-400">
-              Tổng vòng: <strong class="text-emerald-300">{{ roundTotals.strokes }}</strong> gậy ({{ roundTotals.diffStr }}) · {{ roundTotals.holesPlayed }} hố
+              Tổng: <strong class="text-emerald-300">{{ roundTotals.strokes }}</strong> gậy ({{ roundTotals.diffStr }}) ·
+              <strong class="text-sky-300">{{ roundTotals.putts }}</strong> putts · {{ roundTotals.holesPlayed }} hố
             </div>
           </div>
           <button class="text-xs text-slate-400 hover:text-white" @click="activeDrawer = 'none'">Đóng</button>
@@ -1052,12 +1262,71 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
+
+        <!-- Mini 18-hole Scorecard Grid (tap any hole to jump back & edit) -->
+        <div class="space-y-1.5">
+          <div class="text-[11px] font-semibold text-slate-400">Bảng điểm nhanh (chạm vào hố để quay lại sửa):</div>
+          <div class="grid grid-cols-6 gap-1 max-h-36 overflow-y-auto pr-0.5">
+            <button
+              v-for="(h, idx) in holes"
+              :key="h.id"
+              class="rounded-lg py-1.5 px-1 text-center border transition"
+              :class="
+                idx === currentHoleIdx
+                  ? 'bg-emerald-500/20 border-emerald-400'
+                  : scoresByHole[h.holeNumber]
+                    ? 'bg-slate-900 border-slate-700'
+                    : 'bg-slate-950 border-slate-800/80 opacity-70'
+              "
+              @click="goHole(idx)"
+            >
+              <div class="text-[9px] text-slate-400">H{{ h.holeNumber }}</div>
+              <div
+                class="text-xs font-black"
+                :class="
+                  !scoresByHole[h.holeNumber]
+                    ? 'text-slate-600'
+                    : scoresByHole[h.holeNumber]!.strokes < (h.par ?? 4)
+                      ? 'text-emerald-300'
+                      : scoresByHole[h.holeNumber]!.strokes > (h.par ?? 4)
+                        ? 'text-amber-300'
+                        : 'text-white'
+                "
+              >
+                {{
+                  scoresByHole[h.holeNumber]
+                    ? formatHoleDiff(scoresByHole[h.holeNumber]!.strokes, h.par)
+                    : '·'
+                }}
+              </div>
+              <div v-if="scoresByHole[h.holeNumber]" class="text-[9px] text-sky-300">
+                {{ scoresByHole[h.holeNumber]!.putts }}p
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <button
+          :disabled="finishingRound"
+          class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition"
+          @click="finishCurrentRound"
+        >
+          {{ finishingRound ? 'Đang lưu vòng...' : '🏁 Kết thúc vòng & Lưu lịch sử' }}
+        </button>
       </div>
 
     </div>
 
     <!-- Bottom Action Bar -->
-    <footer class="bg-slate-950 border-t border-slate-800 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-2 gap-2 shrink-0 z-20">
+    <footer class="bg-slate-950 border-t border-slate-800 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-3 gap-2 shrink-0 z-20">
+      <button
+        class="py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-200 border border-slate-800 disabled:opacity-35"
+        :disabled="currentHoleIdx <= 0"
+        @click="goHole(currentHoleIdx - 1)"
+      >
+        ← Hố trước
+      </button>
+
       <button
         class="py-2 rounded-xl text-xs font-bold transition"
         :class="
@@ -1067,11 +1336,12 @@ onBeforeUnmount(() => {
         "
         @click="activeDrawer = activeDrawer === 'scorecard' ? 'none' : 'scorecard'"
       >
-        📝 Ghi điểm ({{ roundTotals.diffStr }})
+        📝 Điểm ({{ roundTotals.diffStr }})
       </button>
 
       <button
-        class="py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-200 border border-slate-800"
+        class="py-2 rounded-xl text-xs font-bold bg-slate-900 text-slate-200 border border-slate-800 disabled:opacity-35"
+        :disabled="currentHoleIdx >= holes.length - 1"
         @click="goHole(currentHoleIdx + 1)"
       >
         Hố tiếp →
