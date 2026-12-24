@@ -409,6 +409,12 @@ async function initMap() {
     center: [startPt.lat, startPt.lng],
     zoom: 17,
     zoomControl: false,
+    // Keep markers, green polygon, and lines locked 1:1 with satellite tiles during zoom (zero lag)
+    zoomAnimation: false,
+    markerZoomAnimation: false,
+    fadeAnimation: false,
+    zoomSnap: 0.25,
+    wheelDebounceTime: 10,
     // leaflet-rotate options (2-finger touch rotate on mobile + Shift-drag on desktop)
     rotate: true,
     touchRotate: true,
