@@ -1,16 +1,11 @@
 <script setup lang="ts">
 import 'maplibre-gl/dist/maplibre-gl.css'
 import {
-  CLUB_LABELS_VI,
-  DEFAULT_CLUB_BAG,
   computeBearingDegrees,
   computeGreenDistances,
   formatDistance,
   haversineMeters,
-  metersToYards,
   normalizeViSearch,
-  suggestClubFromBag,
-  type ClubDistanceEntry,
   type LatLng,
 } from '../../shared/engine/golf-gps'
 
@@ -49,7 +44,7 @@ const { user } = useAuth()
 
 // View state: 'select' (pick course) | 'play' (active round GPS)
 const mode = ref<'select' | 'play'>('select')
-const activeDrawer = ref<'none' | 'scorecard' | 'bag'>('none')
+const activeDrawer = ref<'none' | 'scorecard'>('none')
 
 // Course list
 const courses = ref<CourseSummary[]>([])
@@ -65,8 +60,6 @@ const currentHoleIdx = ref(0)
 const roundId = ref<string | null>(null)
 const scoresByHole = ref<Record<number, HoleScore>>({})
 const unit = ref<'yards' | 'meters'>('yards')
-const clubBag = ref<ClubDistanceEntry[]>([...DEFAULT_CLUB_BAG])
-const bagSavedMsg = ref<string | null>(null)
 
 // GPS & map interaction state
 const playerPos = ref<LatLng | null>(null)
@@ -105,11 +98,6 @@ const greenDistances = computed(() => {
   )
 })
 
-const caddieSuggestion = computed(() => {
-  if (!greenDistances.value) return null
-  return suggestClubFromBag(metersToYards(greenDistances.value.centerMeters), clubBag.value)
-})
-
 const targetMetrics = computed(() => {
   if (!playerPos.value || !targetPos.value || !currentHole.value?.greenCenter) return null
   const toTargetM = haversineMeters(playerPos.value, targetPos.value)
@@ -117,7 +105,6 @@ const targetMetrics = computed(() => {
   return {
     toTarget: formatDistance(toTargetM, unit.value),
     toGreen: formatDistance(toGreenM, unit.value),
-    club: suggestClubFromBag(metersToYards(toTargetM), clubBag.value),
   }
 })
 
@@ -202,55 +189,6 @@ function findNearbyCourses() {
     },
     { enableHighAccuracy: true, timeout: 10000 },
   )
-}
-
-async function loadClubBag() {
-  try {
-    const savedLocal = localStorage.getItem('swingkami_club_bag')
-    if (savedLocal) {
-      clubBag.value = JSON.parse(savedLocal) as ClubDistanceEntry[]
-    }
-  } catch {
-    // ignore
-  }
-
-  if (user.value) {
-    try {
-      const res = await fetch('/api/golf/club-bag')
-      if (res.ok) {
-        const data = (await res.json()) as { clubs: ClubDistanceEntry[] }
-        if (data.clubs.length > 0) {
-          clubBag.value = data.clubs
-        }
-      }
-    } catch {
-      // ignore offline
-    }
-  }
-}
-
-async function saveClubBag() {
-  bagSavedMsg.value = null
-  try {
-    localStorage.setItem('swingkami_club_bag', JSON.stringify(clubBag.value))
-  } catch {
-    // ignore
-  }
-
-  if (user.value) {
-    try {
-      await fetch('/api/golf/club-bag', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clubs: clubBag.value }),
-      })
-      bagSavedMsg.value = 'Đã đồng bộ túi gậy lên Cloud!'
-    } catch {
-      bagSavedMsg.value = 'Đã lưu offline trên máy.'
-    }
-  } else {
-    bagSavedMsg.value = 'Đã lưu trên máy (đăng nhập để đồng bộ Cloud).'
-  }
 }
 
 async function startCourse(course: CourseSummary) {
@@ -766,7 +704,7 @@ watch([playerPos, targetPos, shotStartPos, unit], () => {
 })
 
 onMounted(async () => {
-  await Promise.all([loadCourses(), loadClubBag()])
+  await loadCourses()
 
   // Automatically sort nearest courses to the top if browser GPS is available
   if ('geolocation' in navigator) {
@@ -940,12 +878,22 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="caddieSuggestion" class="pt-1.5 border-t border-slate-800">
-          <div class="text-[9px] uppercase text-slate-400 font-semibold">Gợi ý gậy</div>
-          <div class="text-[11px] font-bold text-emerald-300 leading-tight mt-0.5">
-            {{ caddieSuggestion.club }}
+        <button
+          type="button"
+          class="w-full pt-1.5 border-t border-slate-800 hover:bg-slate-900/60 rounded-b-xl transition cursor-pointer"
+          @click="activeDrawer = activeDrawer === 'scorecard' ? 'none' : 'scorecard'"
+        >
+          <div class="text-[9px] uppercase text-slate-400 font-semibold">Điểm vòng</div>
+          <div
+            class="text-base font-black leading-tight mt-0.5"
+            :class="roundTotals.diffStr.startsWith('+') ? 'text-amber-300' : 'text-emerald-300'"
+          >
+            {{ roundTotals.diffStr }}
           </div>
-        </div>
+          <div class="text-[10px] text-slate-400">
+            {{ roundTotals.strokes > 0 ? `${roundTotals.strokes} gậy` : `Hố: ${currentHoleScore.strokes}` }}
+          </div>
+        </button>
       </div>
 
       <!-- Floating Right Quick GPS Controls -->
@@ -1041,55 +989,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Drawer: Personal Club Bag -->
-      <div
-        v-if="activeDrawer === 'bag'"
-        class="absolute inset-x-3 bottom-3 z-[600] bg-slate-950/95 backdrop-blur-md border border-slate-700 rounded-2xl p-4 shadow-2xl space-y-3 max-w-md mx-auto max-h-[65vh] flex flex-col"
-      >
-        <div class="flex items-center justify-between">
-          <div>
-            <div class="text-sm font-extrabold text-white">Túi gậy cá nhân (Caddie)</div>
-            <div class="text-xs text-slate-400">Chỉnh khoảng cách đánh trung bình (Yards) từng cây gậy</div>
-          </div>
-          <button class="text-xs text-slate-400 hover:text-white" @click="activeDrawer = 'none'">Đóng</button>
-        </div>
-
-        <div class="overflow-y-auto space-y-2 pr-1">
-          <div
-            v-for="item in clubBag"
-            :key="item.clubType"
-            class="flex items-center justify-between gap-2 bg-slate-900 rounded-lg px-3 py-1.5 border border-slate-800"
-          >
-            <span class="text-xs font-semibold text-slate-200">
-              {{ CLUB_LABELS_VI[item.clubType] ?? item.clubType }}
-            </span>
-            <div class="flex items-center gap-1.5">
-              <input
-                v-model.number="item.carryYards"
-                type="number"
-                min="20"
-                max="350"
-                class="w-16 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-right font-mono text-emerald-300"
-              >
-              <span class="text-[11px] text-slate-400">yds</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-between gap-2 pt-1">
-          <span v-if="bagSavedMsg" class="text-xs text-emerald-300">{{ bagSavedMsg }}</span>
-          <button
-            class="ml-auto px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold"
-            @click="saveClubBag"
-          >
-            Lưu túi gậy
-          </button>
-        </div>
-      </div>
     </div>
 
     <!-- Bottom Action Bar -->
-    <footer class="bg-slate-950 border-t border-slate-800 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-3 gap-2 shrink-0 z-20">
+    <footer class="bg-slate-950 border-t border-slate-800 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-2 gap-2 shrink-0 z-20">
       <button
         class="py-2 rounded-xl text-xs font-bold transition"
         :class="
@@ -1099,19 +1002,7 @@ onBeforeUnmount(() => {
         "
         @click="activeDrawer = activeDrawer === 'scorecard' ? 'none' : 'scorecard'"
       >
-        📝 Điểm ({{ roundTotals.diffStr }})
-      </button>
-
-      <button
-        class="py-2 rounded-xl text-xs font-bold transition"
-        :class="
-          activeDrawer === 'bag'
-            ? 'bg-emerald-500 text-slate-950'
-            : 'bg-slate-900 text-slate-200 border border-slate-800'
-        "
-        @click="activeDrawer = activeDrawer === 'bag' ? 'none' : 'bag'"
-      >
-        🏌️ Túi gậy
+        📝 Ghi điểm ({{ roundTotals.diffStr }})
       </button>
 
       <button
