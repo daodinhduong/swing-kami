@@ -1,4 +1,4 @@
-import { desc, eq, ilike, or, and } from 'drizzle-orm'
+import { desc, eq, ilike, inArray, or, and } from 'drizzle-orm'
 import { useDb, schema } from '../../../db'
 import { haversineMeters } from '../../../../shared/engine/golf-gps'
 
@@ -6,6 +6,7 @@ export default defineEventHandler(async (event) => {
   const query = getQuery(event)
   const q = typeof query.q === 'string' ? query.q.trim() : ''
   const status = typeof query.status === 'string' ? query.status.trim() : ''
+  const playableOnly = query.playable === 'true' || query.playable === '1'
   const lat = query.lat !== undefined ? Number(query.lat) : NaN
   const lng = query.lng !== undefined ? Number(query.lng) : NaN
   const hasUserPos = Number.isFinite(lat) && Number.isFinite(lng)
@@ -22,7 +23,9 @@ export default defineEventHandler(async (event) => {
     )
   }
 
-  if (status && ['complete', 'partial', 'boundary_only', 'verified'].includes(status)) {
+  if (playableOnly) {
+    conditions.push(inArray(schema.golfCourses.status, ['complete', 'verified']))
+  } else if (status && ['complete', 'partial', 'boundary_only', 'verified'].includes(status)) {
     conditions.push(
       eq(
         schema.golfCourses.status,

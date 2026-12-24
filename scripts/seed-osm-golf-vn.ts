@@ -75,8 +75,8 @@ const MANUAL_VN_COURSES = [
   {
     name: 'Sân Golf Tam Đảo',
     nameEn: 'Tam Dao Golf Resort',
-    centerLat: 21.4486,
-    centerLng: 105.6111,
+    centerLat: 21.4098,
+    centerLng: 105.6267,
   },
 ]
 
@@ -134,6 +134,12 @@ async function main() {
           bunkersCount: 0,
         })
         console.log(`Added missing VN course: ${mc.name}`)
+      } else {
+        await db
+          .update(schema.golfCourses)
+          .set({ centerLat: mc.centerLat, centerLng: mc.centerLng, updatedAt: new Date() })
+          .where(eq(schema.golfCourses.id, existing[0]!.id))
+        console.log(`Updated center coordinates for: ${mc.name}`)
       }
     }
 

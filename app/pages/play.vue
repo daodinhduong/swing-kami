@@ -170,6 +170,7 @@ async function loadCourses(lat?: number, lng?: number) {
   loadingCourses.value = true
   try {
     const params = new URLSearchParams()
+    params.set('playable', 'true')
     if (lat !== undefined && lng !== undefined) {
       params.set('lat', String(lat))
       params.set('lng', String(lng))

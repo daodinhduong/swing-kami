@@ -32,12 +32,12 @@ interface CourseItem {
 const route = useRoute()
 const courses = ref<CourseItem[]>([])
 const searchQuery = ref('')
-const statusFilter = ref<'all' | 'boundary_only' | 'partial' | 'complete' | 'verified'>('all')
+const statusFilter = ref<'all' | 'approved' | 'pending'>('all')
 const selectedCourseId = ref('')
 const holes = ref<EditableHole[]>([])
 const activeHoleIdx = ref(0)
 const drawMode = ref<'tee' | 'green_poly' | 'green_point'>('tee')
-const markVerified = ref(true)
+const markVerified = ref(false)
 
 const saving = ref(false)
 const saveMsg = ref<string | null>(null)
@@ -47,16 +47,67 @@ const mobileDrawerOpen = ref(!route.query.courseId)
 // Add new missing course form
 const showAddCourse = ref(false)
 const newCourseName = ref('')
-const newCourseLat = ref('')
-const newCourseLng = ref('')
+const newCourseCoords = ref('')
 const creatingCourse = ref(false)
+
+// Edit existing course center coordinates
+const editCenterCoords = ref('')
+const updatingCenter = ref(false)
+
+function parseLatLngPair(input: string): { lat: number; lng: number } | null {
+  const parts = input
+    .trim()
+    .split(/[\s,;]+/)
+    .map((s) => Number(s))
+    .filter((n) => Number.isFinite(n))
+  if (parts.length < 2) return null
+  const [lat, lng] = parts as [number, number]
+  if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null
+  return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) }
+}
+
+function fillCenterFromCurrentMap() {
+  if (!map) return
+  const c = map.getCenter()
+  editCenterCoords.value = `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`
+}
+
+async function updateCourseCenter() {
+  if (!currentCourse.value) return
+  const parsed = parseLatLngPair(editCenterCoords.value)
+  if (!parsed) {
+    errorMsg.value = 'Tọa độ không hợp lệ. Dán dạng "21.4098, 105.6267" từ Google Maps.'
+    return
+  }
+  updatingCenter.value = true
+  errorMsg.value = null
+  saveMsg.value = null
+  try {
+    const res = await fetch(`/api/golf/courses/${currentCourse.value.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ centerLat: parsed.lat, centerLng: parsed.lng }),
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as { course: CourseItem }
+    const idx = courses.value.findIndex((c) => c.id === data.course.id)
+    if (idx !== -1) {
+      courses.value[idx] = { ...courses.value[idx]!, centerLat: data.course.centerLat, centerLng: data.course.centerLng }
+    }
+    map?.setView([parsed.lat, parsed.lng], 16)
+    saveMsg.value = `Đã cập nhật tọa độ tâm sân (${parsed.lat}, ${parsed.lng})!`
+  } catch (err) {
+    errorMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    updatingCenter.value = false
+  }
+}
 
 async function createNewCourse() {
   const name = newCourseName.value.trim()
-  const lat = Number(newCourseLat.value)
-  const lng = Number(newCourseLng.value)
-  if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-    errorMsg.value = 'Vui lòng nhập tên sân và tọa độ Lat, Lng hợp lệ (lấy từ Google Maps).'
+  const parsed = parseLatLngPair(newCourseCoords.value)
+  if (!name || !parsed) {
+    errorMsg.value = 'Nhập tên sân và dán tọa độ dạng "21.4098, 105.6267" (lấy từ Google Maps).'
     return
   }
   creatingCourse.value = true
@@ -65,7 +116,7 @@ async function createNewCourse() {
     const res = await fetch('/api/golf/courses', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, centerLat: lat, centerLng: lng }),
+      body: JSON.stringify({ name, centerLat: parsed.lat, centerLng: parsed.lng }),
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = (await res.json()) as { course: CourseItem }
@@ -74,8 +125,7 @@ async function createNewCourse() {
     searchQuery.value = ''
     showAddCourse.value = false
     newCourseName.value = ''
-    newCourseLat.value = ''
-    newCourseLng.value = ''
+    newCourseCoords.value = ''
     await selectCourse(data.course, true)
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err)
@@ -89,10 +139,24 @@ let L: typeof import('leaflet') | null = null
 let map: import('leaflet').Map | null = null
 let drawLayer: import('leaflet').LayerGroup | null = null
 
+function isCourseApproved(status: CourseItem['status']): boolean {
+  return status === 'verified' || status === 'complete'
+}
+
+const approvalCounts = computed(() => {
+  const approved = courses.value.filter((c) => isCourseApproved(c.status)).length
+  return {
+    all: courses.value.length,
+    approved,
+    pending: courses.value.length - approved,
+  }
+})
+
 const filteredCourses = computed(() => {
   const q = normalizeViSearch(searchQuery.value)
   return courses.value.filter((c) => {
-    if (statusFilter.value !== 'all' && c.status !== statusFilter.value) return false
+    if (statusFilter.value === 'approved' && !isCourseApproved(c.status)) return false
+    if (statusFilter.value === 'pending' && isCourseApproved(c.status)) return false
     if (q && !normalizeViSearch(c.name).includes(q)) return false
     return true
   })
@@ -259,6 +323,8 @@ function renderMapOverlays() {
 
 async function selectCourse(course: CourseItem, closeMobileDrawer = false) {
   selectedCourseId.value = course.id
+  markVerified.value = course.status === 'verified'
+  editCenterCoords.value = `${course.centerLat}, ${course.centerLng}`
   saveMsg.value = null
   errorMsg.value = null
   if (closeMobileDrawer) {
@@ -468,9 +534,9 @@ onBeforeUnmount(() => {
           {{ mobileDrawerOpen ? '✕ Bản đồ' : '⚙️ Sân & Hố' }}
         </button>
 
-        <label class="hidden sm:inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+        <label class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer">
           <input v-model="markVerified" type="checkbox" class="accent-emerald-500">
-          Verified
+          Duyệt
         </label>
 
         <button
@@ -519,20 +585,12 @@ onBeforeUnmount(() => {
               placeholder="Tên sân (VD: Sân Golf Tam Đảo)"
               class="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-white"
             >
-            <div class="grid grid-cols-2 gap-1.5">
-              <input
-                v-model="newCourseLat"
-                type="text"
-                placeholder="Lat (VD: 21.4486)"
-                class="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-xs text-white font-mono"
-              >
-              <input
-                v-model="newCourseLng"
-                type="text"
-                placeholder="Lng (VD: 105.6111)"
-                class="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-xs text-white font-mono"
-              >
-            </div>
+            <input
+              v-model="newCourseCoords"
+              type="text"
+              placeholder="Dán tọa độ Google Maps (VD: 21.4098, 105.6267)"
+              class="w-full bg-slate-800 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-white font-mono"
+            >
             <button
               :disabled="creatingCourse"
               class="w-full py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold"
@@ -541,29 +599,43 @@ onBeforeUnmount(() => {
               {{ creatingCourse ? 'Đang tạo...' : 'Tạo sân & mở bản đồ' }}
             </button>
           </div>
-          <div class="flex flex-wrap gap-1 text-[11px]">
+          <div class="grid grid-cols-3 gap-1 text-[11px]">
             <button
-              v-for="opt in [
-                { id: 'all', label: 'Tất cả' },
-                { id: 'boundary_only', label: 'Chưa vẽ' },
-                { id: 'partial', label: 'Thiếu' },
-                { id: 'complete', label: 'Đủ OSM' },
-                { id: 'verified', label: 'Verified' },
-              ]"
-              :key="opt.id"
-              class="px-2 py-1 rounded font-semibold transition"
+              class="px-2 py-1.5 rounded-lg font-semibold transition text-center"
               :class="
-                statusFilter === opt.id
+                statusFilter === 'all'
                   ? 'bg-emerald-500 text-slate-950'
                   : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               "
-              @click="statusFilter = opt.id as any"
+              @click="statusFilter = 'all'"
             >
-              {{ opt.label }}
+              Tất cả ({{ approvalCounts.all }})
+            </button>
+            <button
+              class="px-2 py-1.5 rounded-lg font-semibold transition text-center"
+              :class="
+                statusFilter === 'approved'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'bg-slate-800 text-emerald-300 hover:bg-slate-700'
+              "
+              @click="statusFilter = 'approved'"
+            >
+              ✅ Đã duyệt ({{ approvalCounts.approved }})
+            </button>
+            <button
+              class="px-2 py-1.5 rounded-lg font-semibold transition text-center"
+              :class="
+                statusFilter === 'pending'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-slate-800 text-amber-300 hover:bg-slate-700'
+              "
+              @click="statusFilter = 'pending'"
+            >
+              ⏳ Chưa duyệt ({{ approvalCounts.pending }})
             </button>
           </div>
 
-          <div class="max-h-44 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60 divide-y divide-slate-800/80">
+          <div class="max-h-48 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/60 divide-y divide-slate-800/80">
             <div v-if="filteredCourses.length === 0" class="p-3 text-center text-xs text-slate-500">
               Không có sân nào khớp bộ lọc
             </div>
@@ -579,21 +651,31 @@ onBeforeUnmount(() => {
               @click="selectCourse(c, true)"
             >
               <span class="truncate">{{ c.name }}</span>
-              <div class="flex items-center gap-1 shrink-0">
+              <div class="flex items-center gap-1.5 shrink-0">
                 <span v-if="c.distanceKm != null" class="text-[10px] text-sky-300 font-mono">
                   {{ c.distanceKm }}km
                 </span>
                 <span
-                  class="text-[10px] px-1.5 py-0.5 rounded font-semibold"
+                  class="text-[10px] px-1.5 py-0.5 rounded font-semibold whitespace-nowrap"
                   :class="
-                    c.status === 'verified' || c.status === 'complete'
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : c.status === 'partial'
-                        ? 'bg-amber-500/20 text-amber-300'
-                        : 'bg-slate-800 text-slate-400'
+                    c.status === 'verified'
+                      ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
+                      : c.status === 'complete'
+                        ? 'bg-teal-500/20 text-teal-300 border border-teal-500/30'
+                        : c.status === 'partial'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                          : 'bg-slate-800 text-slate-400 border border-slate-700'
                   "
                 >
-                  {{ c.holesCount }}h
+                  {{
+                    c.status === 'verified'
+                      ? `✅ Duyệt · ${c.holesCount}h`
+                      : c.status === 'complete'
+                        ? `🌐 OSM · ${c.holesCount}h`
+                        : c.status === 'partial'
+                          ? `✏️ Nháp · ${c.holesCount}h`
+                          : '⏳ Chưa vẽ'
+                  }}
                 </span>
               </div>
             </button>
@@ -605,6 +687,34 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="errorMsg" class="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300">
           {{ errorMsg }}
+        </div>
+
+        <!-- Edit Course Center Coordinates -->
+        <div v-if="currentCourse" class="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold text-sky-300">📍 Tọa độ tâm sân (khi bấm chọn sân)</span>
+            <button
+              class="text-[10px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+              @click="fillCenterFromCurrentMap"
+            >
+              Lấy tâm map
+            </button>
+          </div>
+          <div class="flex gap-1.5">
+            <input
+              v-model="editCenterCoords"
+              type="text"
+              placeholder="21.4098, 105.6267"
+              class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-sky-400"
+            >
+            <button
+              :disabled="updatingCenter"
+              class="px-2.5 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/40 hover:bg-sky-500/30 text-sky-300 text-xs font-bold shrink-0"
+              @click="updateCourseCenter"
+            >
+              {{ updatingCenter ? '...' : 'Cập nhật' }}
+            </button>
+          </div>
         </div>
 
         <!-- Hole selector -->
