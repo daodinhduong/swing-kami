@@ -442,6 +442,7 @@ onMounted(async () => {
       map = L.map(mapContainer.value, {
         center: first ? [first.centerLat, first.centerLng] : [10.86, 106.9],
         zoom: 16,
+        doubleClickZoom: false,
       })
 
       L.tileLayer(

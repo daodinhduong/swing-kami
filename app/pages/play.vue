@@ -128,6 +128,16 @@ const currentHoleScore = computed<HoleScore>(() => {
   )
 })
 
+const currentHoleDiff = computed(() => {
+  const s = currentHoleScore.value
+  return s.strokes - (s.par ?? 4)
+})
+
+const currentHoleDiffStr = computed(() => {
+  const d = currentHoleDiff.value
+  return d === 0 ? 'E' : d > 0 ? `+${d}` : `${d}`
+})
+
 const roundTotals = computed(() => {
   const entries = Object.values(scoresByHole.value)
   const strokes = entries.reduce((s, e) => s + e.strokes, 0)
@@ -497,6 +507,7 @@ async function initMap() {
     attributionControl: false,
     touchZoomRotate: true,
     dragRotate: true,
+    doubleClickZoom: false,
     style: {
       version: 8,
       sources: {
@@ -797,7 +808,7 @@ onBeforeUnmount(() => {
   </div>
 
   <!-- SCREEN 2: ACTIVE MOBILE-FIRST GPS PLAY -->
-  <div v-else class="fixed inset-0 h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden">
+  <div v-else class="fixed inset-0 h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden touch-manipulation">
     <!-- Compact Top Bar -->
     <header class="bg-slate-950/95 border-b border-slate-800 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-2 shrink-0 z-20">
       <button
@@ -883,7 +894,7 @@ onBeforeUnmount(() => {
           class="w-full pt-1.5 border-t border-slate-800 hover:bg-slate-900/60 rounded-b-xl transition cursor-pointer"
           @click="activeDrawer = activeDrawer === 'scorecard' ? 'none' : 'scorecard'"
         >
-          <div class="text-[9px] uppercase text-slate-400 font-semibold">Điểm vòng</div>
+          <div class="text-[9px] uppercase text-slate-400 font-semibold">± PAR</div>
           <div
             class="text-base font-black leading-tight mt-0.5"
             :class="roundTotals.diffStr.startsWith('+') ? 'text-amber-300' : 'text-emerald-300'"
@@ -891,7 +902,7 @@ onBeforeUnmount(() => {
             {{ roundTotals.diffStr }}
           </div>
           <div class="text-[10px] text-slate-400">
-            {{ roundTotals.strokes > 0 ? `${roundTotals.strokes} gậy` : `Hố: ${currentHoleScore.strokes}` }}
+            {{ roundTotals.strokes > 0 ? `${roundTotals.strokes} gậy` : `Hố: ${currentHoleDiffStr}` }}
           </div>
         </button>
       </div>
@@ -950,7 +961,7 @@ onBeforeUnmount(() => {
 
         <div class="grid grid-cols-2 gap-3">
           <div class="bg-slate-900 rounded-xl p-3 text-center border border-slate-800">
-            <div class="text-xs text-slate-400 mb-2">Số gậy (Strokes)</div>
+            <div class="text-xs text-slate-400 mb-2">± Par (hố này)</div>
             <div class="flex items-center justify-center gap-3">
               <button
                 class="w-9 h-9 rounded-lg bg-slate-800 text-lg font-bold"
@@ -958,7 +969,12 @@ onBeforeUnmount(() => {
               >
                 -
               </button>
-              <span class="text-2xl font-black text-white w-8">{{ currentHoleScore.strokes }}</span>
+              <span
+                class="text-2xl font-black w-10"
+                :class="currentHoleDiff > 0 ? 'text-amber-300' : currentHoleDiff < 0 ? 'text-emerald-300' : 'text-white'"
+              >
+                {{ currentHoleDiffStr }}
+              </span>
               <button
                 class="w-9 h-9 rounded-lg bg-emerald-500 text-slate-950 text-lg font-bold"
                 @click="updateCurrentHoleScore(1, 0)"
@@ -966,6 +982,7 @@ onBeforeUnmount(() => {
                 +
               </button>
             </div>
+            <div class="text-[10px] text-slate-500 mt-1">{{ currentHoleScore.strokes }} gậy</div>
           </div>
 
           <div class="bg-slate-900 rounded-xl p-3 text-center border border-slate-800">
